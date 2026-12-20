@@ -532,7 +532,23 @@ if (!clave) {
   const m = location.hash.match(/p=([0-9a-f-]{36})/);
   if (m) abrirPartida(m[1]); else irInicio();
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{});
+
+/* ---------- Siempre la versión más nueva ---------- */
+// Si se publicó una versión nueva, el juego se recarga solo con ella (sin quedarse con la copia vieja del celular)
+const VERSION = '5';
+async function revisarVersion(){
+  try {
+    const v = (await (await fetch('version.txt?t=' + Date.now(), {cache:'no-store'})).text()).trim();
+    if (v && v !== VERSION && !sessionStorage.getItem('juego4_recargo_' + v)) {
+      sessionStorage.setItem('juego4_recargo_' + v, '1');
+      if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); }
+      location.replace(location.pathname + '?v=' + v + location.hash);
+    }
+  } catch(e) {}
+}
+revisarVersion();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarVersion(); });
 </script>
 </body>
 </html>
