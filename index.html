@@ -92,8 +92,27 @@
   /* marca de la línea ganadora, como en una sopa de letras */
   .linea{position:absolute;z-index:6;pointer-events:none;border-radius:999px;border:4px solid #fff;
     background:rgba(255,255,255,.16);box-shadow:0 0 0 3px rgba(16,26,69,.35), 0 0 22px rgba(255,255,255,.55);
-    animation:marca .55s cubic-bezier(.3,.7,.3,1) both}
-  @keyframes marca{from{clip-path:inset(0 100% 0 0 round 999px);opacity:.3}to{clip-path:inset(0 0 0 0 round 999px);opacity:1}}
+    animation:titila 1.3s linear both, brilloLinea 1.1s ease-in-out 1.3s infinite alternate}
+  @keyframes titila{0%,19%,39%,59%,79%,100%{opacity:1}10%,29%,49%,69%{opacity:.08}}
+  @keyframes brilloLinea{to{box-shadow:0 0 0 3px rgba(16,26,69,.35), 0 0 34px #fff, 0 0 60px rgba(255,201,60,.8)}}
+  .linea.perdi{border-color:#ffb3ba}
+  /* fiesta de victoria: luces que barren la pantalla y un destello */
+  .fiesta{position:fixed;inset:0;z-index:8;pointer-events:none;overflow:hidden;animation:fiestaFin 3.6s ease-out forwards}
+  .fiesta::before,.fiesta::after{content:"";position:absolute;left:50%;top:-30%;width:240vmax;height:240vmax;margin-left:-120vmax;
+    background:conic-gradient(from 0deg, transparent 0 8deg, rgba(255,201,60,.38) 10deg 16deg, transparent 18deg 40deg, rgba(239,59,76,.32) 42deg 48deg, transparent 50deg 80deg,
+      rgba(91,124,255,.35) 82deg 88deg, transparent 90deg 130deg, rgba(255,255,255,.3) 132deg 137deg, transparent 139deg 180deg, rgba(255,201,60,.38) 182deg 188deg, transparent 190deg 230deg,
+      rgba(239,59,76,.32) 232deg 238deg, transparent 240deg 280deg, rgba(46,204,113,.3) 282deg 288deg, transparent 290deg 360deg);
+    mix-blend-mode:screen;animation:barrer 2.4s linear infinite}
+  .fiesta::after{animation-direction:reverse;animation-duration:3.1s;opacity:.7}
+  .fiesta .destello{position:absolute;inset:0;background:#fff;animation:destello .45s ease-out forwards}
+  @keyframes barrer{to{transform:rotate(360deg)}}
+  @keyframes destello{from{opacity:.75}to{opacity:0}}
+  @keyframes fiestaFin{0%,70%{opacity:1}100%{opacity:0}}
+  #confeti{position:fixed;inset:0;width:100%;height:100%;z-index:9;pointer-events:none}
+  .aviso.salta{animation:salta .7s cubic-bezier(.2,1.6,.4,1) both;font-size:34px;color:var(--amarillo);text-shadow:0 0 18px rgba(255,201,60,.7)}
+  .aviso.triste{animation:triste .6s ease-out both}
+  @keyframes salta{0%{transform:scale(.2) rotate(-8deg);opacity:0}60%{transform:scale(1.25) rotate(3deg);opacity:1}100%{transform:scale(1) rotate(0)}}
+  @keyframes triste{0%{transform:translateY(-10px);opacity:0}100%{transform:none;opacity:1}}
   .voladora.p1{background:var(--rojo)} .voladora.p2{background:var(--amarillo)}
   .celda .f.gana{animation:brilla .8s ease-in-out infinite alternate}
   @keyframes brilla{to{box-shadow:0 0 0 4px #fff inset, 0 0 18px #fff}}
@@ -252,7 +271,30 @@ function rivalDe(p){ return p.yo===1 ? p.amarillo : p.rojo; }
 /* ---------- Sonidos ---------- */
 let conSonido = true; try { conSonido = localStorage.getItem('juego4_sonido') !== 'no'; } catch(e) {}
 let ctx = null;
-function audio(){ if (!ctx) { try { ctx = new (window.AudioContext||window.webkitAudioContext)(); } catch(e) { return null; } } if (ctx.state==='suspended') ctx.resume(); return ctx; }
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch(e) {}
+function audio(){
+  if (!ctx || ctx.state === 'closed') { try { ctx = new (window.AudioContext||window.webkitAudioContext)(); } catch(e) { return null; } }
+  if (ctx.state !== 'running') { try { ctx.resume().catch(()=>{}); } catch(e) {} }
+  return ctx;
+}
+// El celular apaga el audio de la página al bloquear la pantalla o cambiar de app; con cada toque lo prendemos otra vez
+function desbloquearAudio(){
+  let a = audio(); if (!a) return;
+  if (a.state === 'interrupted') { try { a.close(); } catch(e) {} ctx = null; a = audio(); if (!a) return; }
+  try { const b = a.createBuffer(1, 1, 22050), src = a.createBufferSource(); src.buffer = b; src.connect(a.destination); src.start(0); } catch(e) {}
+}
+['pointerdown','touchend','keydown'].forEach(ev => document.addEventListener(ev, desbloquearAudio, {passive:true, capture:true}));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx) { try { ctx.resume().catch(()=>{}); } catch(e) {} } });
+window.addEventListener('pageshow', () => { if (ctx) { try { ctx.resume().catch(()=>{}); } catch(e) {} } });
+let bufRuido = null;
+function ruido(ini, dur, vol, frec, q=1){
+  const a = audio(); if (!a || !conSonido) return;
+  if (!bufRuido) { bufRuido = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = bufRuido.getChannelData(0); for (let i=0;i<d.length;i++) d[i] = Math.random()*2-1; }
+  const t = a.currentTime + ini, src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+  src.buffer = bufRuido; f.type = 'bandpass'; f.frequency.value = frec; f.Q.value = q;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(g).connect(a.destination); src.start(t, Math.random()*.5); src.stop(t + dur + .05);
+}
 function tono(frec, ini, dur, tipo='sine', vol=.25, frecFin=null){
   const a = audio(); if (!a || !conSonido) return;
   const t = a.currentTime + ini, o = a.createOscillator(), g = a.createGain();
@@ -272,7 +314,18 @@ const Sonido = {
     else { tono(900 + n*160, 0, .05, 'triangle', vol, 600 + n*120); }
   },
   turno(){ tono(880, 0, .12, 'sine', .2); tono(1320, .1, .2, 'sine', .2); },
-  ganar(){ [523,659,784,1047].forEach((f,i)=>tono(f, i*.12, .25, 'square', .12)); tono(1047, .5, .6, 'triangle', .22); [1319,1568,2093].forEach((f,i)=>tono(f, .55+i*.07, .12, 'sine', .1)); },
+  ganar(){
+    // redoble que acelera
+    for (let i=0;i<14;i++) ruido(i*0.05 - i*i*0.0012, .06, .14 + i*.012, 1800, .8);
+    // fanfarria de trompetas
+    const notas = [[523,.55,.12],[523,.69,.12],[523,.83,.12],[698,.97,.38],[880,1.37,.22],[784,1.61,.14],[880,1.77,.14],[1047,1.93,.9]];
+    notas.forEach(([f,t,d]) => { tono(f, t, d, 'sawtooth', .09); tono(f*2, t, d, 'square', .03); tono(f/2, t, d, 'triangle', .1); });
+    // acorde final brillante
+    [523,659,784,1047,1319].forEach(f => tono(f, 1.93, 1.3, 'triangle', .07));
+    // chispas y fuegos artificiales
+    for (let i=0;i<16;i++) tono(1800 + Math.random()*2400, 2.0 + i*.07, .09, 'sine', .07);
+    [2.05, 2.45, 2.8, 3.1].forEach(t => { ruido(t, .5, .35, 700, .6); tono(180, t, .25, 'sine', .25, 60); });
+  },
   perder(){ [392,370,349].forEach((f,i)=>tono(f, i*.32, .3, 'sawtooth', .1)); tono(330, .96, .8, 'sawtooth', .1, 300); },
   empate(){ tono(523, 0, .18, 'triangle', .2); tono(523, .22, .3, 'triangle', .2, 494); },
   amigo(){ [784,988,1175,1568].forEach((f,i)=>tono(f, i*.08, .18, 'sine', .18)); },
@@ -285,7 +338,7 @@ document.querySelectorAll('[data-sonido]').forEach(b=>b.addEventListener('click'
 }));
 pintarBotonSonido();
 // los navegadores solo dejan sonar después del primer toque
-document.addEventListener('pointerdown', ()=>audio(), {once:true});
+
 
 async function rpc(fn, datos){
   const r = await fetch(URL_BASE + fn, {
@@ -440,7 +493,8 @@ armarTablero();
 async function abrirPartida(id){
   detener(); partidaId = id; partida = null; vista('vPartida'); armarFrente(); escucharPartida(id);
   history.replaceState(null,'','#p=' + id);
-  $('final').classList.add('oculto'); $('aviso').textContent = 'Cargando…';
+  $('final').classList.add('oculto'); $('aviso').textContent = 'Cargando…'; $('aviso').classList.remove('salta','triste');
+  document.querySelectorAll('.fiesta, #confeti').forEach(e=>e.remove());
   document.querySelectorAll('.celda').forEach(c=>c.innerHTML='');
   document.querySelectorAll('#zona .linea, #zona .voladora').forEach(l=>l.remove()); marcarLinea.hecha = null;
   await cargarPartida();
@@ -500,14 +554,53 @@ function pintarPartida(p){
   $('final').classList.toggle('oculto', p.estado==='jugando');
   $('estadoRival').textContent = p.estado==='jugando' ? (p.rivalEnLinea ? `${rival} está conectado` : `${rival} no está en el juego ahora; cuando entre verá tu jugada`) : '';
   if (miTurno && !eraMiTurno && antes) { setTimeout(()=>Sonido.turno(), 550); try { navigator.vibrate && navigator.vibrate(120); } catch(e) {} }
-  if (p.estado.startsWith('gano_') && marcarLinea.hecha !== p.id) { marcarLinea.hecha = p.id; marcarLinea(p, seguiaJugando ? 1300 : 150); }
+  if (p.estado.startsWith('gano_') && marcarLinea.hecha !== p.id) { marcarLinea.hecha = p.id; marcarLinea(p, seguiaJugando ? 1050 : 150); }
   if (p.estado === 'jugando' && marcarLinea.hecha === p.id) marcarLinea.hecha = null;
   if (seguiaJugando && p.estado !== 'jugando') {
-    const fin = p.estado==='empate' ? Sonido.empate : (p.estado==='gano_'+p.yo ? Sonido.ganar : Sonido.perder);
-    setTimeout(fin, 600);
+    const gane = p.estado === 'gano_' + p.yo;
+    const fin = p.estado==='empate' ? Sonido.empate : (gane ? Sonido.ganar : Sonido.perder);
+    setTimeout(() => {
+      fin();
+      const av = $('aviso'); av.classList.remove('salta','triste'); void av.offsetWidth;
+      av.classList.add(gane ? 'salta' : 'triste');
+      if (gane) setTimeout(celebrar, 500);
+    }, 1050);
     try { navigator.vibrate && navigator.vibrate(p.estado==='gano_'+p.yo ? [80,60,80,60,200] : 300); } catch(e) {}
   }
 }
+// Fiesta de victoria: destello, luces que barren la pantalla y lluvia de confeti
+function celebrar(){
+  document.querySelectorAll('.fiesta, #confeti').forEach(e=>e.remove());
+  const f = document.createElement('div'); f.className = 'fiesta'; f.innerHTML = '<div class="destello"></div>';
+  document.body.appendChild(f); setTimeout(()=>f.remove(), 3700);
+  const cv = document.createElement('canvas'); cv.id = 'confeti'; document.body.appendChild(cv);
+  const dpr = Math.min(2, window.devicePixelRatio || 1), W = innerWidth, H = innerHeight;
+  cv.width = W*dpr; cv.height = H*dpr; const c = cv.getContext('2d'); c.scale(dpr, dpr);
+  const colores = ['#ef3b4c','#ffc93c','#ffffff','#5b7cff','#2ecc71','#ff8a3d'];
+  const piezas = [];
+  const lanzar = (x, y, n, angBase, abre, fuerza) => { for (let i=0;i<n;i++) { const a = angBase + (Math.random()-.5)*abre, v = fuerza*(.55+Math.random()*.6);
+    piezas.push({x, y, vx:Math.cos(a)*v, vy:Math.sin(a)*v, r:Math.random()*Math.PI, vr:(Math.random()-.5)*14, w:6+Math.random()*7, h:4+Math.random()*5,
+      col:colores[i % colores.length], circulo:Math.random()<.3, vida:0}); } };
+  lanzar(0, H*.75, 70, -Math.PI/3, .9, H*1.5);            // cañón izquierdo
+  lanzar(W, H*.75, 70, -Math.PI*2/3, .9, H*1.5);          // cañón derecho
+  setTimeout(()=>lanzar(W/2, H*.35, 60, -Math.PI/2, Math.PI*2, H*.9), 450);   // estallido en el centro
+  setTimeout(()=>lanzar(W*.3, H*.3, 40, -Math.PI/2, Math.PI*2, H*.8), 900);
+  setTimeout(()=>lanzar(W*.7, H*.3, 40, -Math.PI/2, Math.PI*2, H*.8), 1250);
+  let antes = performance.now(); const fin = antes + 4200;
+  const paso = ahora => {
+    const dt = Math.min(.033, (ahora - antes)/1000); antes = ahora;
+    c.clearRect(0, 0, W, H);
+    for (const p of piezas) {
+      p.vy += 900*dt; p.vx *= (1 - 1.6*dt); p.vy *= (1 - 1.1*dt); p.x += p.vx*dt; p.y += p.vy*dt; p.r += p.vr*dt; p.vida += dt;
+      c.save(); c.translate(p.x, p.y); c.rotate(p.r); c.globalAlpha = Math.max(0, Math.min(1, (fin - ahora)/900)); c.fillStyle = p.col;
+      if (p.circulo) { c.beginPath(); c.arc(0, 0, p.w/2.4, 0, Math.PI*2); c.fill(); } else { c.fillRect(-p.w/2, -p.h/2 * Math.abs(Math.cos(p.r*1.7)), p.w, p.h * Math.abs(Math.cos(p.r*1.7)) + .5); }
+      c.restore();
+    }
+    if (ahora < fin) requestAnimationFrame(paso); else cv.remove();
+  };
+  requestAnimationFrame(paso);
+}
+
 // La ficha aparece arriba de su columna (fuera del tablero) y cae con gravedad de verdad:
 // gana velocidad al bajar, choca en seco y rebota como una moneda, cada rebote más bajito y más seguido.
 function soltar(celda, fija, fila, v){
@@ -569,7 +662,7 @@ function marcarLinea(p, demora){
     if (a.x > b.x || (a.x === b.x && a.y > b.y)) [a, b] = [b, a];  // se dibuja de izquierda a derecha / de arriba abajo
     const alto = a.w * 1.12, largo = max + alto;
     const ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
-    const l = document.createElement('div'); l.className = 'linea';
+    const l = document.createElement('div'); l.className = 'linea' + (p.estado === 'gano_' + p.yo ? '' : ' perdi');
     Object.assign(l.style, {width: largo+'px', height: alto+'px', left: ((a.x+b.x)/2 - largo/2)+'px', top: ((a.y+b.y)/2 - alto/2)+'px', transform: `rotate(${ang}deg)`});
     zona.appendChild(l);
   }, demora);
@@ -634,7 +727,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then
 
 /* ---------- Siempre la versión más nueva ---------- */
 // Si se publicó una versión nueva, el juego se recarga solo con ella (sin quedarse con la copia vieja del celular)
-const VERSION = '6';
+const VERSION = '7';
 async function revisarVersion(){
   try {
     const v = (await (await fetch('version.txt?t=' + Date.now(), {cache:'no-store'})).text()).trim();
