@@ -1,0 +1,16 @@
+{
+  "name": "4 en línea",
+  "short_name": "4 en línea",
+  "description": "Juega 4 en línea con tus amigos y tu familia desde el teléfono.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101a45",
+  "theme_color": "#1b2a6b",
+  "lang": "es",
+  "icons": [
+    {"src": "icono-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

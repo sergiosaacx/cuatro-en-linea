@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cut">
+<title>4 en línea</title>
+<meta name="theme-color" content="#1b2a6b">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --fondo:#101a45; --fondo2:#1b2a6b; --tablero:#2347d6; --tablero2:#1a36ad;
+    --rojo:#ef3b4c; --rojo2:#b81f30; --amarillo:#ffc93c; --amarillo2:#d99a00;
+    --texto:#ffffff; --suave:#b9c4f2; --tarjeta:rgba(255,255,255,.08); --borde:rgba(255,255,255,.14);
+    --verde:#2ecc71;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%}
+  body{
+    background:radial-gradient(120% 80% at 50% 0%, var(--fondo2), var(--fondo) 70%);
+    color:var(--texto);font-family:Nunito,system-ui,sans-serif;font-weight:600;
+    min-height:100dvh;padding:max(16px,env(safe-area-inset-top)) 16px max(20px,env(safe-area-inset-bottom));
+  }
+  .app{max-width:520px;margin:0 auto}
+  h1{font-weight:900;font-size:30px;margin:6px 0 4px;letter-spacing:-.3px}
+  h2{font-weight:800;font-size:19px;margin:22px 0 10px}
+  p{margin:0;color:var(--suave);font-size:16px;line-height:1.4}
+  .logo{display:flex;gap:6px;margin:18px 0 10px}
+  .logo span{width:26px;height:26px;border-radius:50%;box-shadow:inset 0 -4px 0 rgba(0,0,0,.25)}
+  .r{background:var(--rojo)} .a{background:var(--amarillo)}
+  input{
+    width:100%;font:inherit;font-size:20px;padding:16px 18px;border-radius:16px;border:2px solid var(--borde);
+    background:rgba(0,0,0,.25);color:#fff;outline:none;margin-top:14px
+  }
+  input:focus{border-color:var(--amarillo)}
+  input.codigo{text-transform:uppercase;letter-spacing:6px;text-align:center;font-weight:900}
+  button{
+    font:inherit;font-weight:800;font-size:19px;border:0;border-radius:16px;padding:16px 20px;cursor:pointer;
+    color:#2a1d00;background:var(--amarillo);box-shadow:0 5px 0 var(--amarillo2);width:100%;margin-top:14px;
+    transition:transform .08s
+  }
+  button:active{transform:translateY(3px);box-shadow:0 2px 0 var(--amarillo2)}
+  button.rojo{background:var(--rojo);color:#fff;box-shadow:0 5px 0 var(--rojo2)}
+  button.claro{background:var(--tarjeta);color:#fff;box-shadow:none;border:2px solid var(--borde)}
+  button.chico{width:auto;padding:11px 18px;font-size:17px;margin:0}
+  button:disabled{opacity:.5}
+  .tarjeta{background:var(--tarjeta);border:1px solid var(--borde);border-radius:20px;padding:18px}
+  .mi-codigo{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .mi-codigo b{font-size:30px;font-weight:900;letter-spacing:5px;color:var(--amarillo)}
+  .fila{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--borde)}
+  .fila:first-child{border-top:0}
+  .avatar{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:20px;flex:none;
+    background:linear-gradient(160deg,#5b7cff,#2347d6);position:relative}
+  .avatar i{position:absolute;right:0;bottom:0;width:13px;height:13px;border-radius:50%;background:var(--verde);border:2px solid var(--fondo)}
+  .nombre{flex:1;min-width:0}
+  .nombre b{display:block;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nombre small{color:var(--suave);font-size:14px}
+  .insignia{background:var(--rojo);color:#fff;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:900}
+  .vacio{color:var(--suave);font-size:16px;padding:6px 0}
+  .error{color:#ffb3ba;font-size:15px;margin-top:10px;min-height:20px}
+  .oculto{display:none!important}
+  .encabezado{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .atras{background:none;box-shadow:none;color:#fff;width:auto;padding:8px 0;margin:0;font-size:17px}
+
+  /* Partida */
+  .jugadores{display:flex;gap:10px;margin:14px 0 12px}
+  .jug{flex:1;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:16px;background:var(--tarjeta);border:2px solid transparent;min-width:0}
+  .jug.activo{border-color:#fff;background:rgba(255,255,255,.14)}
+  .jug .ficha{width:24px;height:24px;border-radius:50%;flex:none;box-shadow:inset 0 -3px 0 rgba(0,0,0,.25)}
+  .jug b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .aviso{text-align:center;font-size:21px;font-weight:900;min-height:30px;margin:4px 0 12px}
+  .tablero{
+    position:relative;background:linear-gradient(180deg,var(--tablero),var(--tablero2));border-radius:22px;padding:10px;
+    display:grid;grid-template-columns:repeat(7,1fr);gap:7px;box-shadow:0 10px 0 #12267a, 0 18px 30px rgba(0,0,0,.35);
+    touch-action:manipulation;user-select:none
+  }
+  .celda{aspect-ratio:1;border-radius:50%;background:var(--fondo);box-shadow:inset 0 4px 6px rgba(0,0,0,.45);position:relative;overflow:hidden}
+  .celda .f{position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 -5px 0 rgba(0,0,0,.22), inset 0 4px 0 rgba(255,255,255,.25)}
+  .celda .f.p1{background:var(--rojo)} .celda .f.p2{background:var(--amarillo)}
+  .celda .f.cae{animation:cae var(--t,.4s) cubic-bezier(.5,0,.75,1.2)}
+  @keyframes cae{from{transform:translateY(var(--d))}to{transform:translateY(0)}}
+  .celda .f.gana{animation:brilla .8s ease-in-out infinite alternate}
+  @keyframes brilla{to{box-shadow:0 0 0 4px #fff inset, 0 0 18px #fff}}
+  .flechas{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;padding:0 10px;height:30px;margin-bottom:6px}
+  .flechas span{display:grid;place-items:center;opacity:0;transition:opacity .15s}
+  .flechas span::after{content:"";width:22px;height:22px;border-radius:50%;background:var(--color)}
+  .flechas.mi .resalta{opacity:.9}
+  .final{margin-top:20px}
+  .fila-botones{display:flex;gap:10px}
+  .fila-botones button{flex:1}
+  .estado-rival{text-align:center;color:var(--suave);font-size:14px;margin-top:16px}
+  .toast{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);background:#fff;color:#14205a;
+    padding:12px 18px;border-radius:14px;font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.3);z-index:9;max-width:calc(100% - 32px);text-align:center}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Bienvenida -->
+  <section id="vBienvenida" class="oculto">
+    <div class="logo"><span class="r"></span><span class="a"></span><span class="r"></span><span class="a"></span></div>
+    <h1>4 en línea</h1>
+    <p id="txtInvita">Junta cuatro fichas seguidas antes que tu rival. Para empezar, dinos tu nombre.</p>
+    <input id="inNombre" maxlength="24" placeholder="Tu nombre" autocomplete="given-name">
+    <button id="btnEntrar">Entrar</button>
+    <div class="error" id="errBienvenida"></div>
+  </section>
+
+  <!-- Inicio -->
+  <section id="vInicio" class="oculto">
+    <div class="logo"><span class="r"></span><span class="a"></span><span class="r"></span><span class="a"></span></div>
+    <h1 id="saludo">Hola</h1>
+    <p>Reta a un amigo y juega desde tu teléfono.</p>
+
+    <div id="bloquePartidas" class="oculto">
+      <h2>Partidas en curso</h2>
+      <div class="tarjeta" id="listaPartidas"></div>
+    </div>
+
+    <h2>Tus amigos</h2>
+    <div class="tarjeta" id="listaAmigos"><div class="vacio">Todavía no tienes amigos. Invita a alguien abajo.</div></div>
+
+    <h2>Agregar un amigo</h2>
+    <div class="tarjeta">
+      <div class="mi-codigo">
+        <div><p>Tu código</p><b id="miCodigo">-----</b></div>
+        <button class="chico" id="btnCompartir">Invitar</button>
+      </div>
+      <input id="inCodigo" class="codigo" maxlength="5" placeholder="Código de tu amigo" autocomplete="off">
+      <button class="claro" id="btnAgregar">Agregar amigo</button>
+      <div class="error" id="errAmigo"></div>
+    </div>
+  </section>
+
+  <!-- Partida -->
+  <section id="vPartida" class="oculto">
+    <div class="encabezado">
+      <button class="atras" id="btnVolver">‹ Volver</button>
+    </div>
+    <div class="jugadores">
+      <div class="jug" id="jug1"><span class="ficha r"></span><b id="nom1"></b></div>
+      <div class="jug" id="jug2"><span class="ficha a"></span><b id="nom2"></b></div>
+    </div>
+    <div class="aviso" id="aviso"></div>
+    <div class="flechas" id="flechas"></div>
+    <div class="tablero" id="tablero"></div>
+    <div class="final oculto" id="final">
+      <div class="fila-botones">
+        <button id="btnRevancha">Revancha</button>
+        <button class="claro" id="btnSalir">Salir</button>
+      </div>
+    </div>
+    <div class="estado-rival" id="estadoRival"></div>
+  </section>
+
+</div>
+<div class="toast oculto" id="toast"></div>
+
+<script>
+const URL_BASE = 'https://tblujfduscslxjmrjbdr.supabase.co/rest/v1/rpc/';
+const LLAVE = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRibHVqZmR1c2NzbHhqbXJqYmRyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDU3NTcsImV4cCI6MjA5NjY4MTc1N30.0zudypPzlrOQ6dDa1Vp2XFFDL4Ea8dep1r3KMuEZGn0';
+const $ = id => document.getElementById(id);
+let clave = null, yo = null, partidaId = null, partida = null, timer = null, enviando = false;
+
+try { clave = localStorage.getItem('juego4_clave'); } catch(e) {}
+const params = new URLSearchParams(location.search);
+const codigoInvitacion = (params.get('amigo') || '').toUpperCase().slice(0,5);
+
+async function rpc(fn, datos){
+  const r = await fetch(URL_BASE + fn, {
+    method:'POST',
+    headers:{'apikey':LLAVE,'Authorization':'Bearer '+LLAVE,'Content-Type':'application/json'},
+    body: JSON.stringify(datos || {})
+  });
+  const txt = await r.text();
+  let j = null; try { j = txt ? JSON.parse(txt) : null; } catch(e) {}
+  if (!r.ok) {
+    const msg = (j && (j.message || j.hint)) || 'No hay conexión. Intenta otra vez.';
+    throw new Error(msg);
+  }
+  return j;
+}
+
+function toast(t){ const el=$('toast'); el.textContent=t; el.classList.remove('oculto'); clearTimeout(toast.t); toast.t=setTimeout(()=>el.classList.add('oculto'),2600); }
+function vista(id){ ['vBienvenida','vInicio','vPartida'].forEach(v=>$(v).classList.toggle('oculto', v!==id)); window.scrollTo(0,0); }
+function esc(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function detener(){ clearTimeout(timer); timer=null; }
+
+/* ---------- Bienvenida ---------- */
+$('btnEntrar').onclick = async () => {
+  const nombre = $('inNombre').value.trim();
+  if (!nombre) { $('errBienvenida').textContent = 'Escribe tu nombre para seguir.'; return; }
+  $('btnEntrar').disabled = true; $('errBienvenida').textContent = '';
+  try {
+    const j = await rpc('juego4_registrar', {p_nombre:nombre});
+    clave = j.clave; try { localStorage.setItem('juego4_clave', clave); } catch(e) {}
+    if (codigoInvitacion) { try { await rpc('juego4_agregar_amigo', {p_clave:clave, p_codigo:codigoInvitacion}); } catch(e) {} }
+    history.replaceState(null,'',location.pathname);
+    irInicio();
+  } catch(e) { $('errBienvenida').textContent = e.message; }
+  $('btnEntrar').disabled = false;
+};
+$('inNombre').addEventListener('keydown', e=>{ if(e.key==='Enter') $('btnEntrar').click(); });
+
+/* ---------- Inicio ---------- */
+async function irInicio(){
+  detener(); partidaId = null; vista('vInicio');
+  if (location.hash) history.replaceState(null,'',location.pathname);
+  await cargarInicio();
+}
+async function cargarInicio(){
+  detener();
+  try {
+    yo = await rpc('juego4_yo', {p_clave:clave});
+    if (codigoInvitacion && !cargarInicio.invitado) {
+      cargarInicio.invitado = true;
+      try { const a = await rpc('juego4_agregar_amigo', {p_clave:clave, p_codigo:codigoInvitacion}); toast('Ya eres amigo de ' + a.nombre); yo = await rpc('juego4_yo', {p_clave:clave}); } catch(e) {}
+      history.replaceState(null,'',location.pathname);
+    }
+    pintarInicio();
+  } catch(e) {
+    if (e.message === 'sin_cuenta') { try{localStorage.removeItem('juego4_clave');}catch(_){} clave=null; vista('vBienvenida'); return; }
+  }
+  if (!partidaId) timer = setTimeout(cargarInicio, 4000);
+}
+function pintarInicio(){
+  $('saludo').textContent = 'Hola, ' + yo.nombre;
+  $('miCodigo').textContent = yo.codigo;
+  const activas = yo.partidas.filter(p=>p.estado==='jugando');
+  $('bloquePartidas').classList.toggle('oculto', !activas.length);
+  poner('listaPartidas', activas.map(p => `
+    <div class="fila">
+      <div class="avatar">${esc(p.rival[0]||'?').toUpperCase()}</div>
+      <div class="nombre"><b>Contra ${esc(p.rival)}</b><small>${p.miTurno?'Te toca jugar':'Esperando su jugada'}</small></div>
+      ${p.miTurno?'<span class="insignia">Tu turno</span>':''}
+      <button class="chico" data-partida="${p.id}">Abrir</button>
+    </div>`).join(''));
+  const toca = activas.filter(p=>p.miTurno).length;
+  document.title = toca ? `(${toca}) 4 en línea` : '4 en línea';
+  if (!yo.amigos.length) { poner('listaAmigos', '<div class="vacio">Todavía no tienes amigos. Toca «Invitar» y mándale el enlace por WhatsApp.</div>'); return; }
+  poner('listaAmigos', yo.amigos.map(a => `
+    <div class="fila">
+      <div class="avatar">${esc(a.nombre[0]||'?').toUpperCase()}${a.enLinea?'<i></i>':''}</div>
+      <div class="nombre"><b>${esc(a.nombre)}</b><small>${a.enLinea?'Conectado ahora · ':''}Ganaste ${a.ganados} · Perdiste ${a.perdidos}</small></div>
+      <button class="chico" data-amigo="${a.id}">Jugar</button>
+    </div>`).join(''));
+}
+// Solo cambia la lista si algo cambió, para no quitar el botón justo cuando lo tocan
+function poner(id, html){ const el=$(id); if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } }
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.partida) abrirPartida(b.dataset.partida);
+  if (b.dataset.amigo) {
+    b.disabled = true;
+    try { const id = await rpc('juego4_retar', {p_clave:clave, p_amigo:b.dataset.amigo}); abrirPartida(id); }
+    catch(err){ toast(err.message); b.disabled=false; }
+  }
+});
+$('btnAgregar').onclick = async () => {
+  const c = $('inCodigo').value.trim().toUpperCase();
+  if (c.length < 5) { $('errAmigo').textContent = 'El código tiene 5 letras o números.'; return; }
+  $('btnAgregar').disabled = true; $('errAmigo').textContent = '';
+  try { const a = await rpc('juego4_agregar_amigo', {p_clave:clave, p_codigo:c}); $('inCodigo').value=''; toast('Agregaste a ' + a.nombre); await cargarInicio(); }
+  catch(e){ $('errAmigo').textContent = e.message; }
+  $('btnAgregar').disabled = false;
+};
+$('btnCompartir').onclick = async () => {
+  const enlace = location.origin + location.pathname + '?amigo=' + yo.codigo;
+  const texto = `${yo.nombre} te reta a 4 en línea. Abre este enlace para jugar conmigo: ${enlace}`;
+  if (navigator.share) { try { await navigator.share({title:'4 en línea', text:texto}); return; } catch(e) { if (e.name==='AbortError') return; } }
+  window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank');
+};
+
+/* ---------- Partida ---------- */
+function armarTablero(){
+  const t = $('tablero'); t.innerHTML = '';
+  for (let i=0;i<42;i++){ const c=document.createElement('div'); c.className='celda'; c.dataset.i=i; t.appendChild(c); }
+  const f = $('flechas'); f.innerHTML = '';
+  for (let c=0;c<7;c++){ const s=document.createElement('span'); s.dataset.c=c; f.appendChild(s); }
+}
+armarTablero();
+
+async function abrirPartida(id){
+  detener(); partidaId = id; partida = null; vista('vPartida');
+  history.replaceState(null,'','#p=' + id);
+  $('final').classList.add('oculto'); $('aviso').textContent = 'Cargando…';
+  document.querySelectorAll('.celda').forEach(c=>c.innerHTML='');
+  await cargarPartida();
+}
+async function cargarPartida(){
+  detener();
+  if (!partidaId) return;
+  try { const p = await rpc('juego4_partida', {p_clave:clave, p_partida:partidaId}); if (partidaId === p.id) pintarPartida(p); }
+  catch(e){ toast(e.message); }
+  if (partidaId) {
+    const miTurno = partida && partida.estado==='jugando' && partida.turno===partida.yo;
+    timer = setTimeout(cargarPartida, miTurno ? 5000 : 1500);
+  }
+}
+function pintarPartida(p){
+  const antes = partida && partida.id === p.id ? partida.tablero : null;
+  const eraMiTurno = partida && partida.estado==='jugando' && partida.turno===partida.yo;
+  partida = p;
+  $('nom1').textContent = p.rojo.nombre + (p.yo===1?' (tú)':'');
+  $('nom2').textContent = p.amarillo.nombre + (p.yo===2?' (tú)':'');
+  $('jug1').classList.toggle('activo', p.estado==='jugando' && p.turno===1);
+  $('jug2').classList.toggle('activo', p.estado==='jugando' && p.turno===2);
+  const celdas = document.querySelectorAll('.celda');
+  for (let i=0;i<42;i++){
+    const v = p.tablero[i]; const c = celdas[i];
+    if (v==='0') { c.innerHTML=''; continue; }
+    if (!c.firstChild || c.firstChild.dataset.v !== v) {
+      const f = document.createElement('div'); f.className = 'f p'+v; f.dataset.v = v;
+      if (antes && antes[i]==='0') {
+        const fila = Math.floor(i/7);
+        f.classList.add('cae'); f.style.setProperty('--d', `calc(-${fila+1} * (100% + 7px) - 12px)`); f.style.setProperty('--t', (0.22 + fila*0.06)+'s');
+      }
+      c.innerHTML=''; c.appendChild(f);
+    }
+    c.firstChild.classList.toggle('gana', (p.ganadoras||[]).includes(i));
+  }
+  const rival = p.yo===1 ? p.amarillo.nombre : p.rojo.nombre;
+  const miTurno = p.estado==='jugando' && p.turno===p.yo;
+  const fl = $('flechas'); fl.classList.toggle('mi', miTurno);
+  fl.style.setProperty('--color', p.yo===1 ? 'var(--rojo)' : 'var(--amarillo)');
+  let aviso;
+  if (p.estado==='jugando') aviso = miTurno ? 'Te toca' : `Turno de ${rival}`;
+  else if (p.estado==='empate') aviso = '¡Empate!';
+  else aviso = (p.estado==='gano_'+p.yo) ? '¡Ganaste!' : `Ganó ${rival}`;
+  $('aviso').textContent = aviso;
+  $('final').classList.toggle('oculto', p.estado==='jugando');
+  $('estadoRival').textContent = p.estado==='jugando' ? (p.rivalEnLinea ? `${rival} está conectado` : `${rival} no está en el juego ahora; cuando entre verá tu jugada`) : '';
+  if (miTurno && !eraMiTurno && antes) { try { navigator.vibrate && navigator.vibrate(120); } catch(e) {} }
+}
+$('tablero').addEventListener('click', async e => {
+  const c = e.target.closest('.celda'); if (!c || !partida || enviando) return;
+  if (partida.estado!=='jugando') return;
+  if (partida.turno!==partida.yo) { toast('Espera tu turno'); return; }
+  const col = Number(c.dataset.i) % 7;
+  if (partida.tablero[col] !== '0') { toast('Esa columna está llena'); return; }
+  enviando = true; detener();
+  // Pinta la ficha de una vez para que se sienta rápido
+  const tab = partida.tablero.split(''); let fila=-1;
+  for (let r=5;r>=0;r--) if (tab[r*7+col]==='0') { fila=r; break; }
+  if (fila>=0) { tab[fila*7+col] = String(partida.yo); pintarPartida({...partida, tablero:tab.join(''), turno: partida.yo===1?2:1}); }
+  try { const p = await rpc('juego4_jugar', {p_clave:clave, p_partida:partida.id, p_columna:col}); pintarPartida(p); }
+  catch(err){ toast(err.message); }
+  enviando = false;
+  timer = setTimeout(cargarPartida, 1500);
+});
+$('tablero').addEventListener('pointermove', e => {
+  const c = e.target.closest('.celda'); const col = c ? Number(c.dataset.i)%7 : -1;
+  document.querySelectorAll('#flechas span').forEach(s=>s.classList.toggle('resalta', Number(s.dataset.c)===col));
+});
+$('tablero').addEventListener('pointerleave', () => document.querySelectorAll('#flechas span').forEach(s=>s.classList.remove('resalta')));
+$('btnVolver').onclick = irInicio;
+$('btnSalir').onclick = irInicio;
+$('btnRevancha').onclick = async () => {
+  const rivalId = partida.yo===1 ? partida.amarillo.id : partida.rojo.id;
+  $('btnRevancha').disabled = true;
+  try { const id = await rpc('juego4_retar', {p_clave:clave, p_amigo:rivalId}); await abrirPartida(id); }
+  catch(e){ toast(e.message); }
+  $('btnRevancha').disabled = false;
+};
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { detener(); return; }
+  if (!clave) return;
+  partidaId ? cargarPartida() : cargarInicio();
+});
+
+/* ---------- Arranque ---------- */
+if (!clave) {
+  if (codigoInvitacion) $('txtInvita').textContent = 'Te invitaron a jugar 4 en línea. Escribe tu nombre y quedan conectados como amigos.';
+  vista('vBienvenida');
+} else {
+  const m = location.hash.match(/p=([0-9a-f-]{36})/);
+  if (m) abrirPartida(m[1]); else irInicio();
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
