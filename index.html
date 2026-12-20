@@ -76,17 +76,19 @@
   .jug b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .aviso{text-align:center;font-size:21px;font-weight:900;min-height:30px;margin:4px 0 12px}
   .tablero{
-    position:relative;background:linear-gradient(180deg,var(--tablero),var(--tablero2));border-radius:22px;padding:10px;
+    position:relative;background:#0a1233;border-radius:22px;padding:10px;
     display:grid;grid-template-columns:repeat(7,1fr);gap:7px;box-shadow:0 10px 0 #12267a, 0 18px 30px rgba(0,0,0,.35);
     touch-action:manipulation;user-select:none
   }
-  .celda{aspect-ratio:1;border-radius:50%;background:var(--fondo);box-shadow:inset 0 4px 6px rgba(0,0,0,.45);position:relative;overflow:hidden}
+  .celda{aspect-ratio:1;border-radius:50%;position:relative}
   .celda .f{position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 -5px 0 rgba(0,0,0,.22), inset 0 4px 0 rgba(255,255,255,.25)}
   .celda .f.p1{background:var(--rojo)} .celda .f.p2{background:var(--amarillo)}
   .zona{position:relative}
   /* ficha que se ve arriba del tablero, cae por la columna y rebota */
-  .voladora{position:absolute;border-radius:50%;z-index:5;pointer-events:none;
-    box-shadow:inset 0 -5px 0 rgba(0,0,0,.22), inset 0 4px 0 rgba(255,255,255,.25), 0 6px 12px rgba(0,0,0,.35)}
+  .voladora{position:absolute;left:0;top:0;border-radius:50%;z-index:3;pointer-events:none;will-change:transform;
+    box-shadow:inset 0 -5px 0 rgba(0,0,0,.22), inset 0 4px 0 rgba(255,255,255,.25)}
+  /* frente del tablero: la ficha pasa por DETRÁS y solo se ve por los agujeros */
+  .frente{position:absolute;z-index:4;pointer-events:none;overflow:visible}
   /* marca de la línea ganadora, como en una sopa de letras */
   .linea{position:absolute;z-index:6;pointer-events:none;border-radius:999px;border:4px solid #fff;
     background:rgba(255,255,255,.16);box-shadow:0 0 0 3px rgba(16,26,69,.35), 0 0 22px rgba(255,255,255,.55);
@@ -198,6 +200,7 @@
 </div>
 <div class="toast oculto" id="toast"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 const URL_BASE = 'https://tblujfduscslxjmrjbdr.supabase.co/rest/v1/rpc/';
 const LLAVE = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRibHVqZmR1c2NzbHhqbXJqYmRyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDU3NTcsImV4cCI6MjA5NjY4MTc1N30.0zudypPzlrOQ6dDa1Vp2XFFDL4Ea8dep1r3KMuEZGn0';
@@ -207,6 +210,44 @@ let clave = null, yo = null, partidaId = null, partida = null, timer = null, env
 try { clave = localStorage.getItem('juego4_clave'); } catch(e) {}
 const params = new URLSearchParams(location.search);
 const codigoInvitacion = (params.get('amigo') || '').toUpperCase().slice(0,5);
+
+/* ---------- Tiempo real ---------- */
+// Cada jugada viaja al otro celular al instante por una conexión abierta; la revisión periódica queda de respaldo.
+let sb = null, canalPartida = null, canalMio = null, miId = null;
+try { sb = window.supabase.createClient('https://tblujfduscslxjmrjbdr.supabase.co', LLAVE_RT(), {auth:{persistSession:false}}); } catch(e) {}
+function LLAVE_RT(){ return LLAVE; }
+function escucharPartida(id){
+  if (!sb) return;
+  if (canalPartida) { sb.removeChannel(canalPartida); canalPartida = null; }
+  canalPartida = sb.channel('juego4-p-' + id, {config:{broadcast:{self:false}}})
+    .on('broadcast', {event:'jugada'}, ({payload}) => {
+      if (!partida || payload.id !== partidaId || payload.id !== partida.id) return;
+      if (payload.movimientos <= partida.movimientos && payload.estado === partida.estado) return;
+      pintarPartida({...payload, yo: partida.yo, rivalEnLinea: true});
+    })
+    .subscribe();
+}
+function escucharme(id){
+  if (!sb || !id || miId === id) return;
+  miId = id;
+  if (canalMio) sb.removeChannel(canalMio);
+  canalMio = sb.channel('juego4-j-' + id)
+    .on('broadcast', {event:'reto'}, ({payload}) => {
+      // si estoy viendo la partida que terminó contra esa misma persona, paso de una a la revancha
+      if (partida && partida.estado !== 'jugando' && partidaId && [partida.rojo.id, partida.amarillo.id].includes(payload.de)) {
+        toast(payload.nombre + ' pidió la revancha'); Sonido.turno(); abrirPartida(payload.partida); return;
+      }
+      if (!partidaId) { toast(payload.nombre + ' te retó a jugar'); Sonido.turno(); cargarInicio(); }
+    })
+    .on('broadcast', {event:'movio'}, () => { if (!partidaId) cargarInicio(); })
+    .subscribe();
+}
+function avisar(canal, evento, datos){
+  if (!sb) return;
+  try { const c = canal.startsWith('juego4-p-') && canalPartida && canalPartida.topic.endsWith(canal) ? canalPartida : sb.channel(canal);
+        c.send({type:'broadcast', event:evento, payload:datos}).then(()=>{ if (c !== canalPartida) sb.removeChannel(c); }); } catch(e) {}
+}
+function rivalDe(p){ return p.yo===1 ? p.amarillo : p.rojo; }
 
 /* ---------- Sonidos ---------- */
 let conSonido = true; try { conSonido = localStorage.getItem('juego4_sonido') !== 'no'; } catch(e) {}
@@ -225,6 +266,11 @@ const Sonido = {
   // la ficha cae: «plop» que suena más grave mientras más abajo llega
   plop(fila, espera=0){ const f = 520 - fila*45; tono(f*1.8, espera, .12, 'sine', .3, f*.6); tono(f*.5, espera, .09, 'triangle', .18, f*.3); },
   rebote(espera=0){ tono(700, espera, .07, 'sine', .12, 420); },
+  golpe(fuerza, n, fila){
+    const vol = Math.max(.03, .32 * fuerza);
+    if (n === 0) { const f = 520 - fila*45; tono(f*1.8, 0, .1, 'sine', vol, f*.6); tono(f*.5, 0, .08, 'triangle', vol*.6, f*.3); tono(2400, 0, .025, 'square', vol*.18); }
+    else { tono(900 + n*160, 0, .05, 'triangle', vol, 600 + n*120); }
+  },
   turno(){ tono(880, 0, .12, 'sine', .2); tono(1320, .1, .2, 'sine', .2); },
   ganar(){ [523,659,784,1047].forEach((f,i)=>tono(f, i*.12, .25, 'square', .12)); tono(1047, .5, .6, 'triangle', .22); [1319,1568,2093].forEach((f,i)=>tono(f, .55+i*.07, .12, 'sine', .1)); },
   perder(){ [392,370,349].forEach((f,i)=>tono(f, i*.32, .3, 'sawtooth', .1)); tono(330, .96, .8, 'sawtooth', .1, 300); },
@@ -287,6 +333,7 @@ async function cargarInicio(){
   detener();
   try {
     yo = await rpc('juego4_yo', {p_clave:clave});
+    escucharme(yo.id);
     if (codigoInvitacion && !cargarInicio.invitado) {
       cargarInicio.invitado = true;
       try { const a = await rpc('juego4_agregar_amigo', {p_clave:clave, p_codigo:codigoInvitacion}); toast('Ya eres amigo de ' + a.nombre); Sonido.amigo(); yo = await rpc('juego4_yo', {p_clave:clave}); } catch(e) {}
@@ -327,7 +374,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.partida) abrirPartida(b.dataset.partida);
   if (b.dataset.amigo) {
     b.disabled = true;
-    try { const id = await rpc('juego4_retar', {p_clave:clave, p_amigo:b.dataset.amigo}); abrirPartida(id); }
+    try { const id = await rpc('juego4_retar', {p_clave:clave, p_amigo:b.dataset.amigo}); avisar('juego4-j-' + b.dataset.amigo, 'reto', {partida:id, de:yo.id, nombre:yo.nombre}); abrirPartida(id); }
     catch(err){ toast(err.message); b.disabled=false; }
   }
 });
@@ -360,6 +407,28 @@ $('btnQR').onclick = () => {
 };
 
 /* ---------- Partida ---------- */
+function armarFrente(){
+  const zona = $('zona'), tab = $('tablero');
+  if (!tab.offsetWidth) return;
+  const rz = zona.getBoundingClientRect(), rt = tab.getBoundingClientRect();
+  const clave = [rt.width, rt.height, rt.top - rz.top].map(Math.round).join('x');
+  if (armarFrente.clave === clave && zona.querySelector('.frente')) return;
+  armarFrente.clave = clave;
+  zona.querySelectorAll('.frente').forEach(f=>f.remove());
+  const W = rt.width, H = rt.height, R = 22, ox = rt.left - rz.left, oy = rt.top - rz.top;
+  let agujeros = '', bordes = '';
+  document.querySelectorAll('.celda').forEach(c => {
+    const r = c.getBoundingClientRect(), cx = r.left - rt.left + r.width/2, cy = r.top - rt.top + r.height/2, rad = r.width/2;
+    agujeros += ` M ${cx-rad} ${cy} a ${rad} ${rad} 0 1 0 ${rad*2} 0 a ${rad} ${rad} 0 1 0 ${-rad*2} 0 Z`;
+    bordes += `<circle cx="${cx}" cy="${cy}" r="${rad-1}" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="3"/><path d="M ${cx-rad+2} ${cy+3} a ${rad-2} ${rad-2} 0 0 0 ${2*rad-4} 0" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="2"/>`;
+  });
+  const marco = `M ${R} 0 H ${W-R} A ${R} ${R} 0 0 1 ${W} ${R} V ${H-R} A ${R} ${R} 0 0 1 ${W-R} ${H} H ${R} A ${R} ${R} 0 0 1 0 ${H-R} V ${R} A ${R} ${R} 0 0 1 ${R} 0 Z`;
+  zona.insertAdjacentHTML('beforeend', `<svg class="frente" width="${W}" height="${H}" style="left:${ox}px;top:${oy}px" viewBox="0 0 ${W} ${H}">
+    <defs><linearGradient id="gFrente" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a50e6"/><stop offset="1" stop-color="#1a36ad"/></linearGradient></defs>
+    <path d="${marco}${agujeros}" fill="url(#gFrente)" fill-rule="evenodd"/>${bordes}</svg>`);
+}
+window.addEventListener('resize', () => { armarFrente.clave = null; armarFrente(); });
+
 function armarTablero(){
   const t = $('tablero'); t.innerHTML = '';
   for (let i=0;i<42;i++){ const c=document.createElement('div'); c.className='celda'; c.dataset.i=i; t.appendChild(c); }
@@ -369,7 +438,7 @@ function armarTablero(){
 armarTablero();
 
 async function abrirPartida(id){
-  detener(); partidaId = id; partida = null; vista('vPartida');
+  detener(); partidaId = id; partida = null; vista('vPartida'); armarFrente(); escucharPartida(id);
   history.replaceState(null,'','#p=' + id);
   $('final').classList.add('oculto'); $('aviso').textContent = 'Cargando…';
   document.querySelectorAll('.celda').forEach(c=>c.innerHTML='');
@@ -387,7 +456,8 @@ async function cargarPartida(){
   }
   if (partidaId) {
     const miTurno = partida && partida.estado==='jugando' && partida.turno===partida.yo;
-    timer = setTimeout(cargarPartida, miTurno ? 5000 : 1500);
+    timer = setTimeout(cargarPartida, miTurno ? 6000 : 3000);
+    if (partida) { const yoId = partida.yo===1 ? partida.rojo.id : partida.amarillo.id; escucharme(yoId); }
   }
 }
 function pintarPartida(p){
@@ -403,6 +473,7 @@ function pintarPartida(p){
     $('pts1').textContent = p.marcador.rojo; $('pts2').textContent = p.marcador.amarillo;
     $('marcador').textContent = `Partidas ganadas por cada uno · Empates: ${p.marcador.empates}`;
   }
+  armarFrente();
   const celdas = document.querySelectorAll('.celda');
   for (let i=0;i<42;i++){
     const v = p.tablero[i]; const c = celdas[i];
@@ -437,33 +508,50 @@ function pintarPartida(p){
     try { navigator.vibrate && navigator.vibrate(p.estado==='gano_'+p.yo ? [80,60,80,60,200] : 300); } catch(e) {}
   }
 }
-// La ficha aparece arriba de su columna, baja por el tablero y da dos rebotes antes de quedarse quieta
+// La ficha aparece arriba de su columna (fuera del tablero) y cae con gravedad de verdad:
+// gana velocidad al bajar, choca en seco y rebota como una moneda, cada rebote más bajito y más seguido.
 function soltar(celda, fija, fila, v){
   const zona = $('zona'), rz = zona.getBoundingClientRect(), rc = celda.getBoundingClientRect();
-  const x = rc.left - rz.left, yFin = rc.top - rz.top, yIni = 0, h = rc.height;
+  const x = rc.left - rz.left, yFin = rc.top - rz.top, h = rc.height;
   const vol = document.createElement('div');
   vol.className = 'voladora p' + v;
-  Object.assign(vol.style, {left: x+'px', top: '0px', width: rc.width+'px', height: h+'px'});
+  Object.assign(vol.style, {width: rc.width+'px', height: h+'px'});
+  const poner = (y, esc=1) => { vol.style.transform = `translate(${x}px, ${y}px) scale(${esc})`; };
+  poner(0, .5); vol.style.opacity = '0';
   zona.appendChild(vol);
   fija.style.visibility = 'hidden';
-  const espera = 0.18;                        // se queda un momento arriba, fuera del tablero
-  const caida = espera + 0.34 + fila * 0.08;  // segundos hasta el primer golpe
-  const total = caida + 0.42;
-  const t = s => s / total;                   // pasa segundos a fracción de la animación
-  const anim = vol.animate([
-    {transform:`translateY(${yIni - h*0.35}px) scale(.6)`, opacity:0, offset:0, easing:'ease-out'},
-    {transform:`translateY(${yIni}px) scale(1)`, opacity:1, offset:t(0.1), easing:'linear'},
-    {transform:`translateY(${yIni}px)`, offset:t(espera), easing:'cubic-bezier(.55,0,1,.45)'},
-    {transform:`translateY(${yFin}px)`, offset:t(caida), easing:'cubic-bezier(.2,.6,.4,1)'},
-    {transform:`translateY(${yFin - h*0.28}px)`, offset:t(caida+0.14), easing:'cubic-bezier(.6,0,1,.6)'},
-    {transform:`translateY(${yFin}px)`, offset:t(caida+0.27), easing:'cubic-bezier(.2,.6,.4,1)'},
-    {transform:`translateY(${yFin - h*0.08}px)`, offset:t(caida+0.35), easing:'cubic-bezier(.6,0,1,.6)'},
-    {transform:`translateY(${yFin}px)`, offset:1}
-  ], {duration: total*1000, fill:'forwards'});
-  Sonido.plop(fila, caida);
-  Sonido.rebote(caida + 0.27);
-  const fin = () => { fija.style.visibility = ''; vol.remove(); };
-  anim.onfinish = fin; setTimeout(fin, total*1000 + 300);
+
+  const g = 75 * h;          // gravedad, en píxeles por segundo al cuadrado (según el tamaño del tablero)
+  const rebote = 0.42;       // cuánto de la velocidad devuelve cada choque
+  const aparecer = 0.16;     // la ficha aparece arriba, completa, antes de soltarse
+  let y = 0, vel = 0, golpes = 0, t0 = null, antes = null, listo = false;
+
+  const terminar = () => { if (listo) return; listo = true; fija.style.visibility = ''; vol.remove(); };
+  const paso = ahora => {
+    if (listo) return;
+    if (t0 === null) { t0 = ahora; antes = ahora; }
+    const t = (ahora - t0) / 1000;
+    if (t < aparecer) { const k = t / aparecer; vol.style.opacity = String(Math.min(1, k*1.6)); poner(0, .5 + .5*(1 - Math.pow(1-k, 3))); antes = ahora; return requestAnimationFrame(paso); }
+    vol.style.opacity = '1';
+    let dt = Math.min(0.032, (ahora - antes) / 1000); antes = ahora;
+    // en pasos pequeños para que el choque quede exacto
+    while (dt > 0) {
+      const d = Math.min(dt, 0.004); dt -= d;
+      vel += g * d; y += vel * d;
+      if (y >= yFin) {
+        y = yFin;
+        const fuerza = vel / Math.sqrt(2 * g * Math.max(yFin, h));   // 1 = golpe más fuerte posible
+        Sonido.golpe(Math.min(1, fuerza), golpes, fila);
+        golpes++;
+        vel = -vel * rebote;
+        if (Math.abs(vel) < Math.sqrt(2 * g * h * 0.012) || golpes > 6) { poner(yFin); return terminar(); }
+      }
+    }
+    poner(y);
+    requestAnimationFrame(paso);
+  };
+  requestAnimationFrame(paso);
+  setTimeout(terminar, 3000);   // por si el teléfono pausa la animación
 }
 
 // Encierra las 4 fichas ganadoras con un óvalo que se dibuja de punta a punta
@@ -498,10 +586,15 @@ $('tablero').addEventListener('click', async e => {
   const tab = partida.tablero.split(''); let fila=-1;
   for (let r=5;r>=0;r--) if (tab[r*7+col]==='0') { fila=r; break; }
   if (fila>=0) { tab[fila*7+col] = String(partida.yo); pintarPartida({...partida, tablero:tab.join(''), turno: partida.yo===1?2:1}); }
-  try { const p = await rpc('juego4_jugar', {p_clave:clave, p_partida:partida.id, p_columna:col}); pintarPartida(p); }
+  try {
+    const p = await rpc('juego4_jugar', {p_clave:clave, p_partida:partida.id, p_columna:col});
+    avisar('juego4-p-' + p.id, 'jugada', p);
+    avisar('juego4-j-' + rivalDe(p).id, 'movio', {partida:p.id});
+    pintarPartida(p);
+  }
   catch(err){ toast(err.message); }
   enviando = false;
-  timer = setTimeout(cargarPartida, 1500);
+  timer = setTimeout(cargarPartida, 3000);
 });
 $('tablero').addEventListener('pointermove', e => {
   const c = e.target.closest('.celda'); const col = c ? Number(c.dataset.i)%7 : -1;
@@ -513,7 +606,12 @@ $('btnSalir').onclick = irInicio;
 $('btnRevancha').onclick = async () => {
   const rivalId = partida.yo===1 ? partida.amarillo.id : partida.rojo.id;
   $('btnRevancha').disabled = true;
-  try { const id = await rpc('juego4_retar', {p_clave:clave, p_amigo:rivalId}); await abrirPartida(id); }
+  try {
+    const yoP = partida.yo===1 ? partida.rojo : partida.amarillo;
+    const id = await rpc('juego4_retar', {p_clave:clave, p_amigo:rivalId});
+    avisar('juego4-j-' + rivalId, 'reto', {partida:id, de:yoP.id, nombre:yoP.nombre});
+    await abrirPartida(id);
+  }
   catch(e){ toast(e.message); }
   $('btnRevancha').disabled = false;
 };
@@ -536,7 +634,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then
 
 /* ---------- Siempre la versión más nueva ---------- */
 // Si se publicó una versión nueva, el juego se recarga solo con ella (sin quedarse con la copia vieja del celular)
-const VERSION = '5';
+const VERSION = '6';
 async function revisarVersion(){
   try {
     const v = (await (await fetch('version.txt?t=' + Date.now(), {cache:'no-store'})).text()).trim();
