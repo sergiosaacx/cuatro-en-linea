@@ -217,3 +217,21 @@ grant execute on function public.juego4_retar(uuid, uuid) to anon;
 grant execute on function public.juego4_partida(uuid, uuid) to anon;
 grant execute on function public.juego4_jugar(uuid, uuid, int) to anon;
 grant execute on function public.juego4_cambiar_nombre(uuid, text) to anon;
+
+-- Registro de diagnóstico del sonido (para revisar celulares donde no suena)
+create table if not exists public.juego4_diag (
+  id bigserial primary key,
+  jugador uuid references public.juego4_jugadores(id) on delete cascade,
+  datos jsonb not null,
+  creado timestamptz not null default now()
+);
+alter table public.juego4_diag enable row level security;
+revoke all on public.juego4_diag from anon, authenticated;
+create or replace function public.juego4_diag(p_clave uuid, p_datos jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if length(p_datos::text) > 4000 then return; end if;
+  insert into juego4_diag(jugador, datos) values (juego4_quien(p_clave), p_datos);
+  delete from juego4_diag where creado < now() - interval '14 days';
+end $$;
+grant execute on function public.juego4_diag(uuid, jsonb) to anon;

@@ -134,6 +134,7 @@
   .jug .pts{margin-left:auto;font-size:24px;font-weight:900;line-height:1;padding-left:6px}
   .jug b{flex:1;min-width:0}
   .marcador{text-align:center;color:var(--suave);font-size:14px;margin:-4px 0 6px}
+  .version{text-align:center;font-size:12px;opacity:.5;margin-top:22px}
   .toast{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);background:#fff;color:#14205a;
     padding:12px 18px;border-radius:14px;font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.3);z-index:9;max-width:calc(100% - 32px);text-align:center}
 </style>
@@ -189,6 +190,7 @@
       <button class="claro" id="btnAgregar">Agregar amigo</button>
       <div class="error" id="errAmigo"></div>
     </div>
+    <p class="version" id="txtVersion"></p>
   </section>
 
   <!-- Partida -->
@@ -277,6 +279,38 @@ function audio(){
   if (ctx.state !== 'running') { try { ctx.resume().catch(()=>{}); } catch(e) {} }
   return ctx;
 }
+// En iPhone el sonido sale por un reproductor de música de la página (no directo), así suena aunque esté en silencio
+const esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let destStream = null, audioStream = null;
+function salida(a){
+  if (esIOS && destStream && destStream.context === a && audioStream && !audioStream.paused) return destStream;
+  return a.destination;
+}
+function activarStream(){
+  if (!esIOS || !conSonido) return;
+  const a = audio(); if (!a || !a.createMediaStreamDestination) { diag('sin-stream'); return; }
+  try {
+    if (!destStream || destStream.context !== a) {
+      destStream = a.createMediaStreamDestination();
+      if (!audioStream) { audioStream = document.createElement('audio'); audioStream.setAttribute('playsinline', ''); audioStream.style.display = 'none'; document.body.appendChild(audioStream); }
+      audioStream.srcObject = destStream.stream;
+    }
+    if (audioStream.paused) audioStream.play().then(() => diag('stream-ok')).catch(e => diag('stream-error: ' + e.name));
+  } catch(e) { diag('stream-excepcion: ' + e.message); }
+}
+// Informe del estado del sonido (una vez por cada tipo de evento) para revisar teléfonos donde no suena
+const diagEnviados = {};
+function diag(ev){
+  if (diagEnviados[ev] || !clave) return; diagEnviados[ev] = 1;
+  setTimeout(() => {
+    const datos = {ev, v: typeof VERSION !== 'undefined' ? VERSION : '?', ua: navigator.userAgent.slice(0, 160),
+      app: (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || !!navigator.standalone,
+      ctx: ctx ? ctx.state : 'ninguno', sr: ctx ? ctx.sampleRate : 0, mudo: audioMudo ? !audioMudo.paused : null,
+      stream: audioStream ? !audioStream.paused : null, sesion: navigator.audioSession ? navigator.audioSession.type : 'no', conSonido};
+    rpc('juego4_diag', {p_clave: clave, p_datos: datos}).catch(()=>{});
+  }, 300);
+}
+
 // En iPhone, si el interruptor de silencio está activado, los sonidos de una página no suenan.
 // Un audio mudo sonando en bucle hace que el iPhone trate el juego como música y deje sonar todo lo demás.
 let audioMudo = null;
@@ -306,7 +340,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) parar
 function desbloquearAudio(){
   activarCanalSonido();
   let a = audio(); if (!a) return;
-  if (a.state === 'interrupted') { try { a.close(); } catch(e) {} ctx = null; a = audio(); if (!a) return; }
+  if (a.state === 'interrupted') { diag('interrumpido'); try { a.close(); } catch(e) {} ctx = null; destStream = null; a = audio(); if (!a) return; }
+  activarStream();
+  diag('toque');
   try { const b = a.createBuffer(1, 1, 22050), src = a.createBufferSource(); src.buffer = b; src.connect(a.destination); src.start(0); } catch(e) {}
 }
 ['pointerdown','touchend','keydown'].forEach(ev => document.addEventListener(ev, desbloquearAudio, {passive:true, capture:true}));
@@ -319,7 +355,7 @@ function ruido(ini, dur, vol, frec, q=1){
   const t = a.currentTime + ini, src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
   src.buffer = bufRuido; f.type = 'bandpass'; f.frequency.value = frec; f.Q.value = q;
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  src.connect(f).connect(g).connect(a.destination); src.start(t, Math.random()*.5); src.stop(t + dur + .05);
+  src.connect(f).connect(g).connect(salida(a)); src.start(t, Math.random()*.5); src.stop(t + dur + .05);
 }
 function tono(frec, ini, dur, tipo='sine', vol=.25, frecFin=null){
   const a = audio(); if (!a || !conSonido) return;
@@ -327,7 +363,7 @@ function tono(frec, ini, dur, tipo='sine', vol=.25, frecFin=null){
   o.type = tipo; o.frequency.setValueAtTime(frec, t);
   if (frecFin) o.frequency.exponentialRampToValueAtTime(frecFin, t + dur);
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + .05);
+  o.connect(g).connect(salida(a)); diag('sono'); o.start(t); o.stop(t + dur + .05);
 }
 const Sonido = {
   toque(){ tono(660, 0, .06, 'triangle', .12); },
@@ -360,7 +396,7 @@ const Sonido = {
 function pintarBotonSonido(){ document.querySelectorAll('[data-sonido]').forEach(b=>b.textContent = conSonido ? 'Sonido: sí' : 'Sonido: no'); }
 document.querySelectorAll('[data-sonido]').forEach(b=>b.addEventListener('click', ()=>{
   conSonido = !conSonido; try { localStorage.setItem('juego4_sonido', conSonido?'si':'no'); } catch(e) {}
-  pintarBotonSonido(); if (conSonido) { activarCanalSonido(); Sonido.turno(); } else pararCanalSonido();
+  pintarBotonSonido(); if (conSonido) { activarCanalSonido(); activarStream(); Sonido.turno(); } else pararCanalSonido(); diag('boton-' + (conSonido ? 'si' : 'no'));
 }));
 pintarBotonSonido();
 // los navegadores solo dejan sonar después del primer toque
@@ -753,7 +789,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then
 
 /* ---------- Siempre la versión más nueva ---------- */
 // Si se publicó una versión nueva, el juego se recarga solo con ella (sin quedarse con la copia vieja del celular)
-const VERSION = '8';
+const VERSION = '9';
 async function revisarVersion(){
   try {
     const v = (await (await fetch('version.txt?t=' + Date.now(), {cache:'no-store'})).text()).trim();
@@ -765,6 +801,7 @@ async function revisarVersion(){
   } catch(e) {}
 }
 revisarVersion();
+$('txtVersion').textContent = 'Versión ' + VERSION;
 document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarVersion(); });
 </script>
 </body>
