@@ -347,6 +347,7 @@ function desbloquearAudio(){
     try { a.close(); } catch(e) {} ctx = null; destStream = null; a = audio(true); if (!a) return;
   }
   desbloquearAudio.tocado = true;
+  prepararReproductores();
   activarStream();
   diag('toque-' + a.state);
   try { const b = a.createBuffer(1, 1, 22050), src = a.createBufferSource(); src.buffer = b; src.connect(a.destination); src.start(0); } catch(e) {}
@@ -354,22 +355,22 @@ function desbloquearAudio(){
 ['pointerdown','touchend','keydown'].forEach(ev => document.addEventListener(ev, desbloquearAudio, {passive:true, capture:true}));
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx) { try { ctx.resume().catch(()=>{}); } catch(e) {} } });
 window.addEventListener('pageshow', () => { if (ctx) { try { ctx.resume().catch(()=>{}); } catch(e) {} } });
-let bufRuido = null;
+let destinoOffline = null;   // cuando se está grabando un sonido como archivo
 function ruido(ini, dur, vol, frec, q=1){
-  const a = audio(); if (!a || !conSonido) return;
-  if (!bufRuido) { bufRuido = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = bufRuido.getChannelData(0); for (let i=0;i<d.length;i++) d[i] = Math.random()*2-1; }
+  const a = destinoOffline || audio(); if (!a || !conSonido) return;
+  if (!a.__ruido) { a.__ruido = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = a.__ruido.getChannelData(0); for (let i=0;i<d.length;i++) d[i] = Math.random()*2-1; }
   const t = a.currentTime + ini, src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
-  src.buffer = bufRuido; f.type = 'bandpass'; f.frequency.value = frec; f.Q.value = q;
+  src.buffer = a.__ruido; f.type = 'bandpass'; f.frequency.value = frec; f.Q.value = q;
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  src.connect(f).connect(g).connect(salida(a)); src.start(t, Math.random()*.5); src.stop(t + dur + .05);
+  src.connect(f).connect(g).connect(destinoOffline ? a.destination : salida(a)); src.start(t, Math.random()*.5); src.stop(t + dur + .05);
 }
 function tono(frec, ini, dur, tipo='sine', vol=.25, frecFin=null){
-  const a = audio(); if (!a || !conSonido) return;
+  const a = destinoOffline || audio(); if (!a || !conSonido) return;
   const t = a.currentTime + ini, o = a.createOscillator(), g = a.createGain();
   o.type = tipo; o.frequency.setValueAtTime(frec, t);
   if (frecFin) o.frequency.exponentialRampToValueAtTime(frecFin, t + dur);
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(salida(a)); diag('sono'); o.start(t); o.stop(t + dur + .05);
+  o.connect(g).connect(destinoOffline ? a.destination : salida(a)); if (!destinoOffline) diag('sono'); o.start(t); o.stop(t + dur + .05);
 }
 const Sonido = {
   toque(){ tono(660, 0, .06, 'triangle', .12); },
@@ -399,6 +400,51 @@ const Sonido = {
   amigo(){ [784,988,1175,1568].forEach((f,i)=>tono(f, i*.08, .18, 'sine', .18)); },
   error(){ tono(180, 0, .15, 'square', .08); tono(150, .12, .18, 'square', .08); }
 };
+
+/* Respaldo para iPhone: si el motor de sonido quedó bloqueado (pasa al volver de segundo plano),
+   cada sonido se graba como un archivo de audio corto y se reproduce con reproductores normales. */
+const SonidoMotor = {...Sonido};
+const clips = {};
+const reproductores = [];
+let turnoReproductor = 0;
+function aWav(buf){
+  const d = buf.getChannelData(0), n = d.length, sr = buf.sampleRate, b = new ArrayBuffer(44 + n*2), v = new DataView(b);
+  const txt = (o, t) => { for (let i=0;i<t.length;i++) v.setUint8(o+i, t.charCodeAt(i)); };
+  txt(0,'RIFF'); v.setUint32(4, 36+n*2, true); txt(8,'WAVE'); txt(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,sr,true); v.setUint32(28,sr*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true); txt(36,'data'); v.setUint32(40,n*2,true);
+  for (let i=0;i<n;i++) { const x = Math.max(-1, Math.min(1, d[i])); v.setInt16(44+i*2, x < 0 ? x*32768 : x*32767, true); }
+  return URL.createObjectURL(new Blob([b], {type:'audio/wav'}));
+}
+async function grabarClip(nombre, args){
+  const k = nombre + ':' + args.map(x => typeof x === 'number' ? Math.round(x*10)/10 : x).join(',');
+  if (clips[k]) return clips[k];
+  const dur = ({ganar:4, perder:2})[nombre] || 1.2, sr = 44100;
+  const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const off = new Off(1, Math.ceil(sr*dur), sr);
+  destinoOffline = off;
+  try { SonidoMotor[nombre](...args); } finally { destinoOffline = null; }
+  const buf = await off.startRendering();
+  return clips[k] = aWav(buf);
+}
+function prepararReproductores(){
+  // dentro de un toque: se le da permiso a cada reproductor para sonar después sin toque (jugadas del rival)
+  try {
+    while (reproductores.length < 5) { const r = new Audio(); r.setAttribute('playsinline', ''); r.preload = 'auto'; reproductores.push(r); }
+    reproductores.forEach(r => { if (!r.__listo) { r.src = silencioWav(); r.play().then(() => { r.pause(); r.__listo = true; }).catch(()=>{}); } });
+  } catch(e) {}
+}
+function motorListo(){ return !!(ctx && ctx.state === 'running'); }
+Object.keys(SonidoMotor).forEach(nombre => {
+  Sonido[nombre] = (...args) => {
+    if (!conSonido) return;
+    if (motorListo()) return SonidoMotor[nombre](...args);
+    grabarClip(nombre, args).then(url => {
+      const r = reproductores.length ? reproductores[turnoReproductor++ % reproductores.length] : new Audio();
+      r.src = url; r.currentTime = 0;
+      return r.play().then(() => diag('clip-ok'));
+    }).catch(e => diag('clip-error: ' + (e && e.name)));
+  };
+});
 function pintarBotonSonido(){ document.querySelectorAll('[data-sonido]').forEach(b=>b.textContent = conSonido ? 'Sonido: sí' : 'Sonido: no'); }
 document.querySelectorAll('[data-sonido]').forEach(b=>b.addEventListener('click', ()=>{
   conSonido = !conSonido; try { localStorage.setItem('juego4_sonido', conSonido?'si':'no'); } catch(e) {}
@@ -795,7 +841,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then
 
 /* ---------- Siempre la versión más nueva ---------- */
 // Si se publicó una versión nueva, el juego se recarga solo con ella (sin quedarse con la copia vieja del celular)
-const VERSION = '11';
+const VERSION = '12';
 async function revisarVersion(){
   try {
     const v = (await (await fetch('version.txt?t=' + Date.now(), {cache:'no-store'})).text()).trim();
