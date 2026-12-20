@@ -87,12 +87,17 @@
   /* ficha que se ve arriba del tablero, cae por la columna y rebota */
   .voladora{position:absolute;border-radius:50%;z-index:5;pointer-events:none;
     box-shadow:inset 0 -5px 0 rgba(0,0,0,.22), inset 0 4px 0 rgba(255,255,255,.25), 0 6px 12px rgba(0,0,0,.35)}
+  /* marca de la línea ganadora, como en una sopa de letras */
+  .linea{position:absolute;z-index:6;pointer-events:none;border-radius:999px;border:4px solid #fff;
+    background:rgba(255,255,255,.16);box-shadow:0 0 0 3px rgba(16,26,69,.35), 0 0 22px rgba(255,255,255,.55);
+    animation:marca .55s cubic-bezier(.3,.7,.3,1) both}
+  @keyframes marca{from{clip-path:inset(0 100% 0 0 round 999px);opacity:.3}to{clip-path:inset(0 0 0 0 round 999px);opacity:1}}
   .voladora.p1{background:var(--rojo)} .voladora.p2{background:var(--amarillo)}
   .celda .f.gana{animation:brilla .8s ease-in-out infinite alternate}
   @keyframes brilla{to{box-shadow:0 0 0 4px #fff inset, 0 0 18px #fff}}
-  .flechas{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;padding:0 10px;height:30px;margin-bottom:6px}
-  .flechas span{display:grid;place-items:center;opacity:0;transition:opacity .15s}
-  .flechas span::after{content:"";width:22px;height:22px;border-radius:50%;background:var(--color)}
+  .flechas{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;padding:0 10px;margin-bottom:10px}
+  .flechas span{display:grid;place-items:center;opacity:0;transition:opacity .15s;aspect-ratio:1}
+  .flechas span::after{content:"";width:100%;height:100%;border-radius:50%;background:var(--color);opacity:.35}
   .flechas.mi .resalta{opacity:.9}
   .final{margin-top:20px}
   .fila-botones{display:flex;gap:10px}
@@ -368,6 +373,7 @@ async function abrirPartida(id){
   history.replaceState(null,'','#p=' + id);
   $('final').classList.add('oculto'); $('aviso').textContent = 'Cargando…';
   document.querySelectorAll('.celda').forEach(c=>c.innerHTML='');
+  document.querySelectorAll('#zona .linea, #zona .voladora').forEach(l=>l.remove()); marcarLinea.hecha = null;
   await cargarPartida();
 }
 async function cargarPartida(){
@@ -423,6 +429,8 @@ function pintarPartida(p){
   $('final').classList.toggle('oculto', p.estado==='jugando');
   $('estadoRival').textContent = p.estado==='jugando' ? (p.rivalEnLinea ? `${rival} está conectado` : `${rival} no está en el juego ahora; cuando entre verá tu jugada`) : '';
   if (miTurno && !eraMiTurno && antes) { setTimeout(()=>Sonido.turno(), 550); try { navigator.vibrate && navigator.vibrate(120); } catch(e) {} }
+  if (p.estado.startsWith('gano_') && marcarLinea.hecha !== p.id) { marcarLinea.hecha = p.id; marcarLinea(p, seguiaJugando ? 1300 : 150); }
+  if (p.estado === 'jugando' && marcarLinea.hecha === p.id) marcarLinea.hecha = null;
   if (seguiaJugando && p.estado !== 'jugando') {
     const fin = p.estado==='empate' ? Sonido.empate : (p.estado==='gano_'+p.yo ? Sonido.ganar : Sonido.perder);
     setTimeout(fin, 600);
@@ -432,18 +440,20 @@ function pintarPartida(p){
 // La ficha aparece arriba de su columna, baja por el tablero y da dos rebotes antes de quedarse quieta
 function soltar(celda, fija, fila, v){
   const zona = $('zona'), rz = zona.getBoundingClientRect(), rc = celda.getBoundingClientRect();
-  const x = rc.left - rz.left, yFin = rc.top - rz.top, yIni = -rc.height * 0.15, h = rc.height;
+  const x = rc.left - rz.left, yFin = rc.top - rz.top, yIni = 0, h = rc.height;
   const vol = document.createElement('div');
   vol.className = 'voladora p' + v;
   Object.assign(vol.style, {left: x+'px', top: '0px', width: rc.width+'px', height: h+'px'});
   zona.appendChild(vol);
   fija.style.visibility = 'hidden';
-  const caida = 0.28 + fila * 0.07;           // segundos hasta el primer golpe
+  const espera = 0.18;                        // se queda un momento arriba, fuera del tablero
+  const caida = espera + 0.34 + fila * 0.08;  // segundos hasta el primer golpe
   const total = caida + 0.42;
   const t = s => s / total;                   // pasa segundos a fracción de la animación
   const anim = vol.animate([
-    {transform:`translateY(${yIni}px)`, offset:0, easing:'ease-out'},
-    {transform:`translateY(${yIni - h*0.12}px)`, offset:t(0.12), easing:'cubic-bezier(.55,0,1,.45)'},
+    {transform:`translateY(${yIni - h*0.35}px) scale(.6)`, opacity:0, offset:0, easing:'ease-out'},
+    {transform:`translateY(${yIni}px) scale(1)`, opacity:1, offset:t(0.1), easing:'linear'},
+    {transform:`translateY(${yIni}px)`, offset:t(espera), easing:'cubic-bezier(.55,0,1,.45)'},
     {transform:`translateY(${yFin}px)`, offset:t(caida), easing:'cubic-bezier(.2,.6,.4,1)'},
     {transform:`translateY(${yFin - h*0.28}px)`, offset:t(caida+0.14), easing:'cubic-bezier(.6,0,1,.6)'},
     {transform:`translateY(${yFin}px)`, offset:t(caida+0.27), easing:'cubic-bezier(.2,.6,.4,1)'},
@@ -454,6 +464,27 @@ function soltar(celda, fija, fila, v){
   Sonido.rebote(caida + 0.27);
   const fin = () => { fija.style.visibility = ''; vol.remove(); };
   anim.onfinish = fin; setTimeout(fin, total*1000 + 300);
+}
+
+// Encierra las 4 fichas ganadoras con un óvalo que se dibuja de punta a punta
+function marcarLinea(p, demora){
+  const zona = $('zona');
+  zona.querySelectorAll('.linea').forEach(l=>l.remove());
+  const g = (p.ganadoras||[]);
+  if (!p.estado.startsWith('gano_') || g.length < 4) return;
+  setTimeout(() => {
+    if (!partida || partida.id !== p.id) return;
+    const celdas = document.querySelectorAll('.celda'), rz = zona.getBoundingClientRect();
+    const centro = i => { const r = celdas[i].getBoundingClientRect(); return {x: r.left - rz.left + r.width/2, y: r.top - rz.top + r.height/2, w: r.width}; };
+    let a = null, b = null, max = -1;
+    for (const i of g) for (const j of g) { const ci = centro(i), cj = centro(j); const d = Math.hypot(ci.x-cj.x, ci.y-cj.y); if (d > max) { max = d; a = ci; b = cj; } }
+    if (a.x > b.x || (a.x === b.x && a.y > b.y)) [a, b] = [b, a];  // se dibuja de izquierda a derecha / de arriba abajo
+    const alto = a.w * 1.12, largo = max + alto;
+    const ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+    const l = document.createElement('div'); l.className = 'linea';
+    Object.assign(l.style, {width: largo+'px', height: alto+'px', left: ((a.x+b.x)/2 - largo/2)+'px', top: ((a.y+b.y)/2 - alto/2)+'px', transform: `rotate(${ang}deg)`});
+    zona.appendChild(l);
+  }, demora);
 }
 
 $('tablero').addEventListener('click', async e => {
