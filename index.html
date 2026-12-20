@@ -83,8 +83,11 @@
   .celda{aspect-ratio:1;border-radius:50%;background:var(--fondo);box-shadow:inset 0 4px 6px rgba(0,0,0,.45);position:relative;overflow:hidden}
   .celda .f{position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 -5px 0 rgba(0,0,0,.22), inset 0 4px 0 rgba(255,255,255,.25)}
   .celda .f.p1{background:var(--rojo)} .celda .f.p2{background:var(--amarillo)}
-  .celda .f.cae{animation:cae var(--t,.4s) cubic-bezier(.5,0,.75,1.2)}
-  @keyframes cae{from{transform:translateY(var(--d))}to{transform:translateY(0)}}
+  .zona{position:relative}
+  /* ficha que se ve arriba del tablero, cae por la columna y rebota */
+  .voladora{position:absolute;border-radius:50%;z-index:5;pointer-events:none;
+    box-shadow:inset 0 -5px 0 rgba(0,0,0,.22), inset 0 4px 0 rgba(255,255,255,.25), 0 6px 12px rgba(0,0,0,.35)}
+  .voladora.p1{background:var(--rojo)} .voladora.p2{background:var(--amarillo)}
   .celda .f.gana{animation:brilla .8s ease-in-out infinite alternate}
   @keyframes brilla{to{box-shadow:0 0 0 4px #fff inset, 0 0 18px #fff}}
   .flechas{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;padding:0 10px;height:30px;margin-bottom:6px}
@@ -174,8 +177,10 @@
     </div>
     <div class="marcador" id="marcador"></div>
     <div class="aviso" id="aviso"></div>
-    <div class="flechas" id="flechas"></div>
-    <div class="tablero" id="tablero"></div>
+    <div class="zona" id="zona">
+      <div class="flechas" id="flechas"></div>
+      <div class="tablero" id="tablero"></div>
+    </div>
     <div class="final oculto" id="final">
       <div class="fila-botones">
         <button id="btnRevancha">Revancha</button>
@@ -214,6 +219,7 @@ const Sonido = {
   toque(){ tono(660, 0, .06, 'triangle', .12); },
   // la ficha cae: «plop» que suena más grave mientras más abajo llega
   plop(fila, espera=0){ const f = 520 - fila*45; tono(f*1.8, espera, .12, 'sine', .3, f*.6); tono(f*.5, espera, .09, 'triangle', .18, f*.3); },
+  rebote(espera=0){ tono(700, espera, .07, 'sine', .12, 420); },
   turno(){ tono(880, 0, .12, 'sine', .2); tono(1320, .1, .2, 'sine', .2); },
   ganar(){ [523,659,784,1047].forEach((f,i)=>tono(f, i*.12, .25, 'square', .12)); tono(1047, .5, .6, 'triangle', .22); [1319,1568,2093].forEach((f,i)=>tono(f, .55+i*.07, .12, 'sine', .1)); },
   perder(){ [392,370,349].forEach((f,i)=>tono(f, i*.32, .3, 'sawtooth', .1)); tono(330, .96, .8, 'sawtooth', .1, 300); },
@@ -399,8 +405,7 @@ function pintarPartida(p){
       const f = document.createElement('div'); f.className = 'f p'+v; f.dataset.v = v;
       if (antes && antes[i]==='0') {
         const fila = Math.floor(i/7);
-        f.classList.add('cae'); f.style.setProperty('--d', `calc(-${fila+1} * (100% + 7px) - 12px)`); f.style.setProperty('--t', (0.22 + fila*0.06)+'s');
-        Sonido.plop(fila, 0.2 + fila*0.06);
+        soltar(c, f, fila, v);
       }
       c.innerHTML=''; c.appendChild(f);
     }
@@ -424,6 +429,33 @@ function pintarPartida(p){
     try { navigator.vibrate && navigator.vibrate(p.estado==='gano_'+p.yo ? [80,60,80,60,200] : 300); } catch(e) {}
   }
 }
+// La ficha aparece arriba de su columna, baja por el tablero y da dos rebotes antes de quedarse quieta
+function soltar(celda, fija, fila, v){
+  const zona = $('zona'), rz = zona.getBoundingClientRect(), rc = celda.getBoundingClientRect();
+  const x = rc.left - rz.left, yFin = rc.top - rz.top, yIni = -rc.height * 0.15, h = rc.height;
+  const vol = document.createElement('div');
+  vol.className = 'voladora p' + v;
+  Object.assign(vol.style, {left: x+'px', top: '0px', width: rc.width+'px', height: h+'px'});
+  zona.appendChild(vol);
+  fija.style.visibility = 'hidden';
+  const caida = 0.28 + fila * 0.07;           // segundos hasta el primer golpe
+  const total = caida + 0.42;
+  const t = s => s / total;                   // pasa segundos a fracción de la animación
+  const anim = vol.animate([
+    {transform:`translateY(${yIni}px)`, offset:0, easing:'ease-out'},
+    {transform:`translateY(${yIni - h*0.12}px)`, offset:t(0.12), easing:'cubic-bezier(.55,0,1,.45)'},
+    {transform:`translateY(${yFin}px)`, offset:t(caida), easing:'cubic-bezier(.2,.6,.4,1)'},
+    {transform:`translateY(${yFin - h*0.28}px)`, offset:t(caida+0.14), easing:'cubic-bezier(.6,0,1,.6)'},
+    {transform:`translateY(${yFin}px)`, offset:t(caida+0.27), easing:'cubic-bezier(.2,.6,.4,1)'},
+    {transform:`translateY(${yFin - h*0.08}px)`, offset:t(caida+0.35), easing:'cubic-bezier(.6,0,1,.6)'},
+    {transform:`translateY(${yFin}px)`, offset:1}
+  ], {duration: total*1000, fill:'forwards'});
+  Sonido.plop(fila, caida);
+  Sonido.rebote(caida + 0.27);
+  const fin = () => { fija.style.visibility = ''; vol.remove(); };
+  anim.onfinish = fin; setTimeout(fin, total*1000 + 300);
+}
+
 $('tablero').addEventListener('click', async e => {
   const c = e.target.closest('.celda'); if (!c || !partida || enviando) return;
   if (partida.estado!=='jugando') return;
