@@ -274,7 +274,8 @@ function rivalDe(p){ return p.yo===1 ? p.amarillo : p.rojo; }
 let conSonido = true; try { conSonido = localStorage.getItem('juego4_sonido') !== 'no'; } catch(e) {}
 let ctx = null;
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch(e) {}
-function audio(){
+function audio(crear=false){
+  if ((!ctx || ctx.state === 'closed') && !crear) return ctx && ctx.state !== 'closed' ? ctx : null;
   if (!ctx || ctx.state === 'closed') { try { ctx = new (window.AudioContext||window.webkitAudioContext)(); } catch(e) { return null; } }
   if (ctx.state !== 'running') { try { ctx.resume().catch(()=>{}); } catch(e) {} }
   return ctx;
@@ -315,10 +316,10 @@ function diag(ev){
 // Un audio mudo sonando en bucle hace que el iPhone trate el juego como música y deje sonar todo lo demás.
 let audioMudo = null;
 function silencioWav(){
-  const n = 4000, b = new ArrayBuffer(44 + n), v = new DataView(b), txt = (o, t) => { for (let i=0;i<t.length;i++) v.setUint8(o+i, t.charCodeAt(i)); };
+  const sr = 44100, muestras = sr, n = muestras * 2, b = new ArrayBuffer(44 + n), v = new DataView(b), txt = (o, t) => { for (let i=0;i<t.length;i++) v.setUint8(o+i, t.charCodeAt(i)); };
   txt(0,'RIFF'); v.setUint32(4, 36+n, true); txt(8,'WAVE'); txt(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
-  v.setUint32(24,8000,true); v.setUint32(28,8000,true); v.setUint16(32,1,true); v.setUint16(34,8,true); txt(36,'data'); v.setUint32(40,n,true);
-  for (let i=0;i<n;i++) v.setUint8(44+i, 128);   // silencio total
+  v.setUint32(24,sr,true); v.setUint32(28,sr*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true); txt(36,'data'); v.setUint32(40,n,true);
+  for (let i=0;i<muestras;i++) v.setInt16(44 + i*2, Math.random() < .5 ? -1 : 1, true);   // susurro de ±1: inaudible (unos -90 dB)
   return URL.createObjectURL(new Blob([b], {type:'audio/wav'}));
 }
 function activarCanalSonido(){
@@ -339,10 +340,15 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) parar
 // El celular apaga el audio de la página al bloquear la pantalla o cambiar de app; con cada toque lo prendemos otra vez
 function desbloquearAudio(){
   activarCanalSonido();
-  let a = audio(); if (!a) return;
-  if (a.state === 'interrupted') { diag('interrumpido'); try { a.close(); } catch(e) {} ctx = null; destStream = null; a = audio(); if (!a) return; }
+  let a = audio(true); if (!a) return;
+  if (a.state !== 'running' && desbloquearAudio.tocado) {
+    // ya se había intentado despertar y sigue en pausa: uno nuevo, creado dentro de este toque, sí arranca
+    diag('recreado-' + a.state);
+    try { a.close(); } catch(e) {} ctx = null; destStream = null; a = audio(true); if (!a) return;
+  }
+  desbloquearAudio.tocado = true;
   activarStream();
-  diag('toque');
+  diag('toque-' + a.state);
   try { const b = a.createBuffer(1, 1, 22050), src = a.createBufferSource(); src.buffer = b; src.connect(a.destination); src.start(0); } catch(e) {}
 }
 ['pointerdown','touchend','keydown'].forEach(ev => document.addEventListener(ev, desbloquearAudio, {passive:true, capture:true}));
@@ -789,7 +795,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then
 
 /* ---------- Siempre la versión más nueva ---------- */
 // Si se publicó una versión nueva, el juego se recarga solo con ella (sin quedarse con la copia vieja del celular)
-const VERSION = '10';
+const VERSION = '11';
 async function revisarVersion(){
   try {
     const v = (await (await fetch('version.txt?t=' + Date.now(), {cache:'no-store'})).text()).trim();
