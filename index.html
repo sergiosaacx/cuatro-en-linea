@@ -277,8 +277,34 @@ function audio(){
   if (ctx.state !== 'running') { try { ctx.resume().catch(()=>{}); } catch(e) {} }
   return ctx;
 }
+// En iPhone, si el interruptor de silencio está activado, los sonidos de una página no suenan.
+// Un audio mudo sonando en bucle hace que el iPhone trate el juego como música y deje sonar todo lo demás.
+let audioMudo = null;
+function silencioWav(){
+  const n = 4000, b = new ArrayBuffer(44 + n), v = new DataView(b), txt = (o, t) => { for (let i=0;i<t.length;i++) v.setUint8(o+i, t.charCodeAt(i)); };
+  txt(0,'RIFF'); v.setUint32(4, 36+n, true); txt(8,'WAVE'); txt(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,8000,true); v.setUint32(28,8000,true); v.setUint16(32,1,true); v.setUint16(34,8,true); txt(36,'data'); v.setUint32(40,n,true);
+  for (let i=0;i<n;i++) v.setUint8(44+i, 128 + (i % 2));   // casi silencio (no del todo cero, para que el iPhone no lo ignore)
+  return URL.createObjectURL(new Blob([b], {type:'audio/wav'}));
+}
+function activarCanalSonido(){
+  if (!conSonido || document.hidden) return;
+  try {
+    if (!audioMudo) {
+      audioMudo = document.createElement('audio');
+      audioMudo.setAttribute('x-webkit-airplay', 'deny'); audioMudo.setAttribute('playsinline', ''); audioMudo.setAttribute('webkit-playsinline', '');
+      audioMudo.preload = 'auto'; audioMudo.loop = true; audioMudo.volume = 0.01; audioMudo.src = silencioWav();
+      document.body.appendChild(audioMudo); audioMudo.style.display = 'none';
+    }
+    if (audioMudo.paused) audioMudo.play().catch(()=>{});
+  } catch(e) {}
+}
+function pararCanalSonido(){ try { if (audioMudo && !audioMudo.paused) audioMudo.pause(); } catch(e) {} }
+document.addEventListener('visibilitychange', () => { if (document.hidden) pararCanalSonido(); });
+
 // El celular apaga el audio de la página al bloquear la pantalla o cambiar de app; con cada toque lo prendemos otra vez
 function desbloquearAudio(){
+  activarCanalSonido();
   let a = audio(); if (!a) return;
   if (a.state === 'interrupted') { try { a.close(); } catch(e) {} ctx = null; a = audio(); if (!a) return; }
   try { const b = a.createBuffer(1, 1, 22050), src = a.createBufferSource(); src.buffer = b; src.connect(a.destination); src.start(0); } catch(e) {}
@@ -334,7 +360,7 @@ const Sonido = {
 function pintarBotonSonido(){ document.querySelectorAll('[data-sonido]').forEach(b=>b.textContent = conSonido ? 'Sonido: sí' : 'Sonido: no'); }
 document.querySelectorAll('[data-sonido]').forEach(b=>b.addEventListener('click', ()=>{
   conSonido = !conSonido; try { localStorage.setItem('juego4_sonido', conSonido?'si':'no'); } catch(e) {}
-  pintarBotonSonido(); if (conSonido) Sonido.turno();
+  pintarBotonSonido(); if (conSonido) { activarCanalSonido(); Sonido.turno(); } else pararCanalSonido();
 }));
 pintarBotonSonido();
 // los navegadores solo dejan sonar después del primer toque
@@ -727,7 +753,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then
 
 /* ---------- Siempre la versión más nueva ---------- */
 // Si se publicó una versión nueva, el juego se recarga solo con ella (sin quedarse con la copia vieja del celular)
-const VERSION = '7';
+const VERSION = '8';
 async function revisarVersion(){
   try {
     const v = (await (await fetch('version.txt?t=' + Date.now(), {cache:'no-store'})).text()).trim();
