@@ -318,7 +318,7 @@ function silencioWav(){
   const n = 4000, b = new ArrayBuffer(44 + n), v = new DataView(b), txt = (o, t) => { for (let i=0;i<t.length;i++) v.setUint8(o+i, t.charCodeAt(i)); };
   txt(0,'RIFF'); v.setUint32(4, 36+n, true); txt(8,'WAVE'); txt(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
   v.setUint32(24,8000,true); v.setUint32(28,8000,true); v.setUint16(32,1,true); v.setUint16(34,8,true); txt(36,'data'); v.setUint32(40,n,true);
-  for (let i=0;i<n;i++) v.setUint8(44+i, 128 + (i % 2));   // casi silencio (no del todo cero, para que el iPhone no lo ignore)
+  for (let i=0;i<n;i++) v.setUint8(44+i, 128);   // silencio total
   return URL.createObjectURL(new Blob([b], {type:'audio/wav'}));
 }
 function activarCanalSonido(){
@@ -789,7 +789,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then
 
 /* ---------- Siempre la versión más nueva ---------- */
 // Si se publicó una versión nueva, el juego se recarga solo con ella (sin quedarse con la copia vieja del celular)
-const VERSION = '9';
+const VERSION = '10';
 async function revisarVersion(){
   try {
     const v = (await (await fetch('version.txt?t=' + Date.now(), {cache:'no-store'})).text()).trim();
