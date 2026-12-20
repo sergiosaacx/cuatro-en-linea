@@ -70,7 +70,8 @@ begin
       select json_agg(json_build_object('id', j.id, 'nombre', j.nombre,
         'enLinea', j.visto > now() - interval '30 seconds',
         'ganados', (select count(*) from juego4_partidas p where ((p.rojo = v_id and p.amarillo = j.id and p.estado = 'gano_1') or (p.amarillo = v_id and p.rojo = j.id and p.estado = 'gano_2'))),
-        'perdidos', (select count(*) from juego4_partidas p where ((p.rojo = v_id and p.amarillo = j.id and p.estado = 'gano_2') or (p.amarillo = v_id and p.rojo = j.id and p.estado = 'gano_1')))
+        'perdidos', (select count(*) from juego4_partidas p where ((p.rojo = v_id and p.amarillo = j.id and p.estado = 'gano_2') or (p.amarillo = v_id and p.rojo = j.id and p.estado = 'gano_1'))),
+        'empates', (select count(*) from juego4_partidas p where ((p.rojo = v_id and p.amarillo = j.id) or (p.amarillo = v_id and p.rojo = j.id)) and p.estado = 'empate')
       ) order by j.nombre)
       from juego4_amigos a join juego4_jugadores j on j.id = a.amigo where a.jugador = v_id), '[]'::json),
     'partidas', coalesce((
@@ -127,7 +128,13 @@ returns json language sql security definer set search_path = public as $$
     'rojo', json_build_object('id', jr.id, 'nombre', jr.nombre),
     'amarillo', json_build_object('id', ja.id, 'nombre', ja.nombre),
     'yo', case when p.rojo = v_id then 1 else 2 end,
-    'rivalEnLinea', case when p.rojo = v_id then ja.visto else jr.visto end > now() - interval '30 seconds')
+    'rivalEnLinea', case when p.rojo = v_id then ja.visto else jr.visto end > now() - interval '30 seconds',
+    'marcador', (select json_build_object(
+        'rojo', count(*) filter (where (q.rojo = p.rojo and q.estado = 'gano_1') or (q.amarillo = p.rojo and q.estado = 'gano_2')),
+        'amarillo', count(*) filter (where (q.rojo = p.amarillo and q.estado = 'gano_1') or (q.amarillo = p.amarillo and q.estado = 'gano_2')),
+        'empates', count(*) filter (where q.estado = 'empate'))
+      from juego4_partidas q
+      where (q.rojo = p.rojo and q.amarillo = p.amarillo) or (q.rojo = p.amarillo and q.amarillo = p.rojo)))
   from juego4_partidas p
   join juego4_jugadores jr on jr.id = p.rojo
   join juego4_jugadores ja on ja.id = p.amarillo

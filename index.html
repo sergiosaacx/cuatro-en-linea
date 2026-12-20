@@ -21,8 +21,9 @@
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;height:100%}
+  html{background:var(--fondo)}
   body{
-    background:radial-gradient(120% 80% at 50% 0%, var(--fondo2), var(--fondo) 70%);
+    background:radial-gradient(120% 80% at 50% 0%, var(--fondo2), var(--fondo) 70%) no-repeat fixed var(--fondo);
     color:var(--texto);font-family:Nunito,system-ui,sans-serif;font-weight:600;
     min-height:100dvh;padding:max(16px,env(safe-area-inset-top)) 16px max(20px,env(safe-area-inset-bottom));
   }
@@ -94,6 +95,16 @@
   .fila-botones{display:flex;gap:10px}
   .fila-botones button{flex:1}
   .estado-rival{text-align:center;color:var(--suave);font-size:14px;margin-top:16px}
+  button.whatsapp{background:#25d366;color:#06301a;box-shadow:0 5px 0 #179b4a}
+  .qr{text-align:center;margin-top:16px}
+  .qr #qr{display:inline-block;background:#fff;padding:14px;border-radius:16px}
+  .qr #qr img,.qr #qr canvas{display:block;width:200px;height:200px}
+  .qr p{margin-top:10px}
+  .sonido{background:none;box-shadow:none;width:auto;margin:0;padding:8px 4px;font-size:15px;color:var(--suave)}
+  .arriba{display:flex;justify-content:flex-end;margin-bottom:-8px}
+  .jug .pts{margin-left:auto;font-size:24px;font-weight:900;line-height:1;padding-left:6px}
+  .jug b{flex:1;min-width:0}
+  .marcador{text-align:center;color:var(--suave);font-size:14px;margin:-4px 0 6px}
   .toast{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);background:#fff;color:#14205a;
     padding:12px 18px;border-radius:14px;font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.3);z-index:9;max-width:calc(100% - 32px);text-align:center}
 </style>
@@ -113,6 +124,7 @@
 
   <!-- Inicio -->
   <section id="vInicio" class="oculto">
+    <div class="arriba"><button class="sonido" data-sonido>Sonido: sí</button></div>
     <div class="logo"><span class="r"></span><span class="a"></span><span class="r"></span><span class="a"></span></div>
     <h1 id="saludo">Hola</h1>
     <p>Reta a un amigo y juega desde tu teléfono.</p>
@@ -125,11 +137,24 @@
     <h2>Tus amigos</h2>
     <div class="tarjeta" id="listaAmigos"><div class="vacio">Todavía no tienes amigos. Invita a alguien abajo.</div></div>
 
-    <h2>Agregar un amigo</h2>
+    <h2>Invitar a alguien</h2>
+    <div class="tarjeta">
+      <p>Mándale tu invitación. Cuando la abra y escriba su nombre, quedan conectados como amigos.</p>
+      <button class="whatsapp" id="btnCompartir">Invitar por WhatsApp</button>
+      <div class="fila-botones">
+        <button class="claro" id="btnCopiar">Copiar enlace</button>
+        <button class="claro" id="btnQR">Mostrar QR</button>
+      </div>
+      <div class="qr oculto" id="cajaQR">
+        <div id="qr"></div>
+        <p>Si están juntos, que escanee este código con la cámara de su celular.</p>
+      </div>
+    </div>
+
+    <h2>Agregar con un código</h2>
     <div class="tarjeta">
       <div class="mi-codigo">
         <div><p>Tu código</p><b id="miCodigo">-----</b></div>
-        <button class="chico" id="btnCompartir">Invitar</button>
       </div>
       <input id="inCodigo" class="codigo" maxlength="5" placeholder="Código de tu amigo" autocomplete="off">
       <button class="claro" id="btnAgregar">Agregar amigo</button>
@@ -141,11 +166,13 @@
   <section id="vPartida" class="oculto">
     <div class="encabezado">
       <button class="atras" id="btnVolver">‹ Volver</button>
+      <button class="sonido" data-sonido>Sonido: sí</button>
     </div>
     <div class="jugadores">
-      <div class="jug" id="jug1"><span class="ficha r"></span><b id="nom1"></b></div>
-      <div class="jug" id="jug2"><span class="ficha a"></span><b id="nom2"></b></div>
+      <div class="jug" id="jug1"><span class="ficha r"></span><b id="nom1"></b><span class="pts" id="pts1">0</span></div>
+      <div class="jug" id="jug2"><span class="ficha a"></span><b id="nom2"></b><span class="pts" id="pts2">0</span></div>
     </div>
+    <div class="marcador" id="marcador"></div>
     <div class="aviso" id="aviso"></div>
     <div class="flechas" id="flechas"></div>
     <div class="tablero" id="tablero"></div>
@@ -170,6 +197,38 @@ let clave = null, yo = null, partidaId = null, partida = null, timer = null, env
 try { clave = localStorage.getItem('juego4_clave'); } catch(e) {}
 const params = new URLSearchParams(location.search);
 const codigoInvitacion = (params.get('amigo') || '').toUpperCase().slice(0,5);
+
+/* ---------- Sonidos ---------- */
+let conSonido = true; try { conSonido = localStorage.getItem('juego4_sonido') !== 'no'; } catch(e) {}
+let ctx = null;
+function audio(){ if (!ctx) { try { ctx = new (window.AudioContext||window.webkitAudioContext)(); } catch(e) { return null; } } if (ctx.state==='suspended') ctx.resume(); return ctx; }
+function tono(frec, ini, dur, tipo='sine', vol=.25, frecFin=null){
+  const a = audio(); if (!a || !conSonido) return;
+  const t = a.currentTime + ini, o = a.createOscillator(), g = a.createGain();
+  o.type = tipo; o.frequency.setValueAtTime(frec, t);
+  if (frecFin) o.frequency.exponentialRampToValueAtTime(frecFin, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + .05);
+}
+const Sonido = {
+  toque(){ tono(660, 0, .06, 'triangle', .12); },
+  // la ficha cae: «plop» que suena más grave mientras más abajo llega
+  plop(fila, espera=0){ const f = 520 - fila*45; tono(f*1.8, espera, .12, 'sine', .3, f*.6); tono(f*.5, espera, .09, 'triangle', .18, f*.3); },
+  turno(){ tono(880, 0, .12, 'sine', .2); tono(1320, .1, .2, 'sine', .2); },
+  ganar(){ [523,659,784,1047].forEach((f,i)=>tono(f, i*.12, .25, 'square', .12)); tono(1047, .5, .6, 'triangle', .22); [1319,1568,2093].forEach((f,i)=>tono(f, .55+i*.07, .12, 'sine', .1)); },
+  perder(){ [392,370,349].forEach((f,i)=>tono(f, i*.32, .3, 'sawtooth', .1)); tono(330, .96, .8, 'sawtooth', .1, 300); },
+  empate(){ tono(523, 0, .18, 'triangle', .2); tono(523, .22, .3, 'triangle', .2, 494); },
+  amigo(){ [784,988,1175,1568].forEach((f,i)=>tono(f, i*.08, .18, 'sine', .18)); },
+  error(){ tono(180, 0, .15, 'square', .08); tono(150, .12, .18, 'square', .08); }
+};
+function pintarBotonSonido(){ document.querySelectorAll('[data-sonido]').forEach(b=>b.textContent = conSonido ? 'Sonido: sí' : 'Sonido: no'); }
+document.querySelectorAll('[data-sonido]').forEach(b=>b.addEventListener('click', ()=>{
+  conSonido = !conSonido; try { localStorage.setItem('juego4_sonido', conSonido?'si':'no'); } catch(e) {}
+  pintarBotonSonido(); if (conSonido) Sonido.turno();
+}));
+pintarBotonSonido();
+// los navegadores solo dejan sonar después del primer toque
+document.addEventListener('pointerdown', ()=>audio(), {once:true});
 
 async function rpc(fn, datos){
   const r = await fetch(URL_BASE + fn, {
@@ -219,7 +278,7 @@ async function cargarInicio(){
     yo = await rpc('juego4_yo', {p_clave:clave});
     if (codigoInvitacion && !cargarInicio.invitado) {
       cargarInicio.invitado = true;
-      try { const a = await rpc('juego4_agregar_amigo', {p_clave:clave, p_codigo:codigoInvitacion}); toast('Ya eres amigo de ' + a.nombre); yo = await rpc('juego4_yo', {p_clave:clave}); } catch(e) {}
+      try { const a = await rpc('juego4_agregar_amigo', {p_clave:clave, p_codigo:codigoInvitacion}); toast('Ya eres amigo de ' + a.nombre); Sonido.amigo(); yo = await rpc('juego4_yo', {p_clave:clave}); } catch(e) {}
       history.replaceState(null,'',location.pathname);
     }
     pintarInicio();
@@ -246,7 +305,7 @@ function pintarInicio(){
   poner('listaAmigos', yo.amigos.map(a => `
     <div class="fila">
       <div class="avatar">${esc(a.nombre[0]||'?').toUpperCase()}${a.enLinea?'<i></i>':''}</div>
-      <div class="nombre"><b>${esc(a.nombre)}</b><small>${a.enLinea?'Conectado ahora · ':''}Ganaste ${a.ganados} · Perdiste ${a.perdidos}</small></div>
+      <div class="nombre"><b>${esc(a.nombre)}</b><small>${a.enLinea?'Conectado ahora · ':''}Ganaste ${a.ganados} · Perdiste ${a.perdidos} · Empates ${a.empates||0}</small></div>
       <button class="chico" data-amigo="${a.id}">Jugar</button>
     </div>`).join(''));
 }
@@ -265,15 +324,28 @@ $('btnAgregar').onclick = async () => {
   const c = $('inCodigo').value.trim().toUpperCase();
   if (c.length < 5) { $('errAmigo').textContent = 'El código tiene 5 letras o números.'; return; }
   $('btnAgregar').disabled = true; $('errAmigo').textContent = '';
-  try { const a = await rpc('juego4_agregar_amigo', {p_clave:clave, p_codigo:c}); $('inCodigo').value=''; toast('Agregaste a ' + a.nombre); await cargarInicio(); }
-  catch(e){ $('errAmigo').textContent = e.message; }
+  try { const a = await rpc('juego4_agregar_amigo', {p_clave:clave, p_codigo:c}); $('inCodigo').value=''; toast('Agregaste a ' + a.nombre); Sonido.amigo(); await cargarInicio(); }
+  catch(e){ $('errAmigo').textContent = e.message; Sonido.error(); }
   $('btnAgregar').disabled = false;
 };
-$('btnCompartir').onclick = async () => {
-  const enlace = location.origin + location.pathname + '?amigo=' + yo.codigo;
-  const texto = `${yo.nombre} te reta a 4 en línea. Abre este enlace para jugar conmigo: ${enlace}`;
-  if (navigator.share) { try { await navigator.share({title:'4 en línea', text:texto}); return; } catch(e) { if (e.name==='AbortError') return; } }
+function enlaceInvitacion(){ return location.origin + location.pathname + '?amigo=' + yo.codigo; }
+$('btnCompartir').onclick = () => {
+  const texto = `${yo.nombre} te reta a 4 en línea. Abre este enlace, escribe tu nombre y quedamos como amigos para jugar: ${enlaceInvitacion()}`;
   window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank');
+};
+$('btnCopiar').onclick = async () => {
+  try { await navigator.clipboard.writeText(enlaceInvitacion()); toast('Enlace copiado. Pégalo donde quieras.'); }
+  catch(e) { prompt('Copia este enlace:', enlaceInvitacion()); }
+};
+$('btnQR').onclick = () => {
+  const caja = $('cajaQR');
+  if (!caja.classList.contains('oculto')) { caja.classList.add('oculto'); $('btnQR').textContent = 'Mostrar QR'; return; }
+  const pintar = () => { $('qr').innerHTML = ''; new QRCode($('qr'), {text: enlaceInvitacion(), width: 400, height: 400, correctLevel: QRCode.CorrectLevel.M}); caja.classList.remove('oculto'); $('btnQR').textContent = 'Ocultar QR'; };
+  if (window.QRCode) return pintar();
+  const s = document.createElement('script');
+  s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+  s.onload = pintar; s.onerror = () => toast('No se pudo cargar el QR. Revisa el internet.');
+  document.head.appendChild(s);
 };
 
 /* ---------- Partida ---------- */
@@ -296,7 +368,11 @@ async function cargarPartida(){
   detener();
   if (!partidaId) return;
   try { const p = await rpc('juego4_partida', {p_clave:clave, p_partida:partidaId}); if (partidaId === p.id) pintarPartida(p); }
-  catch(e){ toast(e.message); }
+  catch(e){
+    if (e.message === 'sin_cuenta') { try{localStorage.removeItem('juego4_clave');}catch(_){} clave=null; partidaId=null; vista('vBienvenida'); return; }
+    if (e.message === 'Partida no encontrada') { toast(e.message); irInicio(); return; }
+    toast(e.message);
+  }
   if (partidaId) {
     const miTurno = partida && partida.estado==='jugando' && partida.turno===partida.yo;
     timer = setTimeout(cargarPartida, miTurno ? 5000 : 1500);
@@ -305,11 +381,16 @@ async function cargarPartida(){
 function pintarPartida(p){
   const antes = partida && partida.id === p.id ? partida.tablero : null;
   const eraMiTurno = partida && partida.estado==='jugando' && partida.turno===partida.yo;
+  const seguiaJugando = partida && partida.id === p.id && partida.estado==='jugando';
   partida = p;
-  $('nom1').textContent = p.rojo.nombre + (p.yo===1?' (tú)':'');
-  $('nom2').textContent = p.amarillo.nombre + (p.yo===2?' (tú)':'');
+  $('nom1').textContent = p.yo===1 ? 'Tú' : p.rojo.nombre;
+  $('nom2').textContent = p.yo===2 ? 'Tú' : p.amarillo.nombre;
   $('jug1').classList.toggle('activo', p.estado==='jugando' && p.turno===1);
   $('jug2').classList.toggle('activo', p.estado==='jugando' && p.turno===2);
+  if (p.marcador) {
+    $('pts1').textContent = p.marcador.rojo; $('pts2').textContent = p.marcador.amarillo;
+    $('marcador').textContent = `Partidas ganadas por cada uno · Empates: ${p.marcador.empates}`;
+  }
   const celdas = document.querySelectorAll('.celda');
   for (let i=0;i<42;i++){
     const v = p.tablero[i]; const c = celdas[i];
@@ -319,6 +400,7 @@ function pintarPartida(p){
       if (antes && antes[i]==='0') {
         const fila = Math.floor(i/7);
         f.classList.add('cae'); f.style.setProperty('--d', `calc(-${fila+1} * (100% + 7px) - 12px)`); f.style.setProperty('--t', (0.22 + fila*0.06)+'s');
+        Sonido.plop(fila, 0.2 + fila*0.06);
       }
       c.innerHTML=''; c.appendChild(f);
     }
@@ -335,14 +417,19 @@ function pintarPartida(p){
   $('aviso').textContent = aviso;
   $('final').classList.toggle('oculto', p.estado==='jugando');
   $('estadoRival').textContent = p.estado==='jugando' ? (p.rivalEnLinea ? `${rival} está conectado` : `${rival} no está en el juego ahora; cuando entre verá tu jugada`) : '';
-  if (miTurno && !eraMiTurno && antes) { try { navigator.vibrate && navigator.vibrate(120); } catch(e) {} }
+  if (miTurno && !eraMiTurno && antes) { setTimeout(()=>Sonido.turno(), 550); try { navigator.vibrate && navigator.vibrate(120); } catch(e) {} }
+  if (seguiaJugando && p.estado !== 'jugando') {
+    const fin = p.estado==='empate' ? Sonido.empate : (p.estado==='gano_'+p.yo ? Sonido.ganar : Sonido.perder);
+    setTimeout(fin, 600);
+    try { navigator.vibrate && navigator.vibrate(p.estado==='gano_'+p.yo ? [80,60,80,60,200] : 300); } catch(e) {}
+  }
 }
 $('tablero').addEventListener('click', async e => {
   const c = e.target.closest('.celda'); if (!c || !partida || enviando) return;
   if (partida.estado!=='jugando') return;
-  if (partida.turno!==partida.yo) { toast('Espera tu turno'); return; }
+  if (partida.turno!==partida.yo) { toast('Espera tu turno'); Sonido.error(); return; }
   const col = Number(c.dataset.i) % 7;
-  if (partida.tablero[col] !== '0') { toast('Esa columna está llena'); return; }
+  if (partida.tablero[col] !== '0') { toast('Esa columna está llena'); Sonido.error(); return; }
   enviando = true; detener();
   // Pinta la ficha de una vez para que se sienta rápido
   const tab = partida.tablero.split(''); let fila=-1;
